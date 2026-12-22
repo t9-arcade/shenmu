@@ -83,6 +83,20 @@
       return false;
     }
 
+    isInSameRoom(x1, y1, x2, y2) {
+      const map = this.state.map;
+      if (!map || !map.rooms.length) return false;
+      for (const r of map.rooms) {
+        if (
+          x1 >= r.x && x1 < r.x + r.w && y1 >= r.y && y1 < r.y + r.h &&
+          x2 >= r.x && x2 < r.x + r.w && y2 >= r.y && y2 < r.y + r.h
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     // 8-direction A* pathfinding on current map (returns array of { x, y } excluding start)
     findPath(sx, sy, gx, gy, allowGoalOccupied = false) {
       const map = this.state.map;
@@ -142,11 +156,11 @@
           const isGoal = nIdx === goalIdx;
           if (map.l2[nIdx] !== 0 && !(isGoal && allowGoalOccupied)) continue;
 
-          // Avoid cutting tightly across two blocking corners on diagonals
+          // Avoid cutting across wall corners on diagonals (eg.mod:0x13de8)
           if (C.DIR_DX[d] !== 0 && C.DIR_DY[d] !== 0) {
             const adj1 = map.l2[cur.y * w + nx];
             const adj2 = map.l2[ny * w + cur.x];
-            if (adj1 !== 0 && adj2 !== 0) continue;
+            if ((adj1 >= 1 && adj1 <= 99) || (adj2 >= 1 && adj2 <= 99)) continue;
           }
 
           const stepCost = (C.DIR_DX[d] !== 0 && C.DIR_DY[d] !== 0) ? 14 : 10;
@@ -284,6 +298,7 @@
         l0,
         l1,
         l2,
+        explored: new Uint8Array(n),
         tilesetId: C.DUNGEON_TILESETS[dungeon] !== undefined ? C.DUNGEON_TILESETS[dungeon] : 4,
         isMaze: true,
         rooms,
@@ -309,6 +324,7 @@
       st.player.tx = px;
       st.player.ty = py;
       l2[py * size + px] = 100;
+      this.revealMazeAround(px, py);
 
       // Place exit tile (0x17) in farthest room (unless dungeon 5 floor 7 boss room)
       const isFinalBossFloor = dungeon === 5 && floor === 7;
@@ -373,6 +389,38 @@
       }
 
       st.addToast(`进入 ${st.getCurrentAreaName()}`);
+    }
+
+    revealMazeAround(tx, ty) {
+      const map = this.state.map;
+      if (!map || !map.isMaze || !map.explored) return;
+      const w = map.w;
+      const h = map.h;
+      const exp = map.explored;
+      const y0 = Math.max(0, ty - 3);
+      const y1 = Math.min(h - 1, ty + 3);
+      const x0 = Math.max(0, tx - 3);
+      const x1 = Math.min(w - 1, tx + 3);
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          exp[y * w + x] = 1;
+        }
+      }
+      if (Array.isArray(map.rooms)) {
+        for (const r of map.rooms) {
+          if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) {
+            const ry0 = Math.max(0, r.y - 1);
+            const ry1 = Math.min(h - 1, r.y + r.h);
+            const rx0 = Math.max(0, r.x - 1);
+            const rx1 = Math.min(w - 1, r.x + r.w);
+            for (let y = ry0; y <= ry1; y++) {
+              for (let x = rx0; x <= rx1; x++) {
+                exp[y * w + x] = 1;
+              }
+            }
+          }
+        }
+      }
     }
 
     spawnMazeMonster(npcId, tx, ty, pLv, baseDiff, floor, isBoss) {

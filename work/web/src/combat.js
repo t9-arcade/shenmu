@@ -161,8 +161,9 @@
     }
 
     breakDisguise() {
-      if (this.state.disguiseNpcId >= 0) {
+      if (this.state.disguiseDbsiId >= 0 || this.state.disguiseNpcId >= 0) {
         this.state.disguiseNpcId = -1;
+        this.state.disguiseDbsiId = -1;
         this.state.addToast('鬼画符效果解除');
       }
     }
@@ -192,8 +193,12 @@
           p.animFrame = 0;
           p.animTimerMs = 0;
         }
-        // Bump into enemy -> normal melee attack!
+        // Bump into enemy -> normal melee attack (unless blocked by diagonal wall corner)
         if (st.scene === C.SCENE.MAZE) {
+          const target = st.findEntityByIdx(cell - 100);
+          if (!target || this.checkAttackRay(p, target) < 0) {
+            return false;
+          }
           this.playerNormalAttack();
           return true;
         }
@@ -209,7 +214,7 @@
         }
         return false;
       }
-      if (cell !== 0) {
+      if (cell !== 0 || !this.canStepFromTo(p.tx, p.ty, nx, ny)) {
         p.walkAnimFrames = 0;
         if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
           this.game.scenes.syncEntityDirAnim(p, 0);
@@ -220,13 +225,16 @@
       }
 
       this.game.mapEngine.moveEntity(p, nx, ny);
+      if (st.scene === C.SCENE.MAZE) {
+        this.game.mapEngine.revealMazeAround(nx, ny);
+      }
       p.walkAnimFrames = 12;
       if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
         this.game.scenes.syncEntityDirAnim(p, 4);
       }
       this.game.audio.playSfx('step');
       if (st.scene === C.SCENE.MAZE) {
-        this.endPlayerTurn(0);
+        this.endPlayerTurn(0, true);
       }
       return true;
     }
@@ -309,6 +317,7 @@
           const ry = 1 + this.rand(st.map.h - 2);
           if (this.game.mapEngine.isWalkable(rx, ry)) {
             this.game.mapEngine.moveEntity(p, rx, ry);
+            this.game.mapEngine.revealMazeAround(rx, ry);
             break;
           }
         }
@@ -407,8 +416,11 @@
       const item = st.getDbItem(itemId);
       if (!item || st.getItemQty(itemId) <= 0) return false;
 
-      // Weapon (flags == 7) or Armor (flags == 11) -> equip
+      // Weapon (flags == 7) or Armor (flags == 11) -> equip (eg.mod:0x16260..0x1629c)
       if (item.flags === 7) {
+        const oldW = st.getEquippedWeaponId();
+        st.removeItem(item.id, 1);
+        if (oldW > 0) st.addItem(oldW, 1);
         st.setEquipped(item.id, st.getEquippedArmorId());
         if (item.scriptId > 0) this.game.vm.start(item.scriptId);
         st.recalcStats();
@@ -416,6 +428,9 @@
         return true;
       }
       if (item.flags === 11) {
+        const oldA = st.getEquippedArmorId();
+        st.removeItem(item.id, 1);
+        if (oldA > 0) st.addItem(oldA, 1);
         st.setEquipped(st.getEquippedWeaponId(), item.id);
         if (item.scriptId > 0) this.game.vm.start(item.scriptId);
         st.recalcStats();
@@ -458,7 +473,8 @@
       const p = st.player;
       const inMaze = worldScene === C.SCENE.MAZE;
       if (itemId === 6) {
-        // 聚元丹: +20% stamina for 10 turns
+        // 聚元丹: +20% stamina for 10 turns (Maze only)
+        if (!inMaze) { st.addToast('只能在迷宫中使用'); return false; }
         const bonus = Math.trunc((p.stats[C.STAT.STAMINA] * 20) / 100);
         p.buffs[C.BUFF.STA_UP] = 10;
         p.stats[C.STAT.STAMINA] += bonus;
@@ -470,11 +486,12 @@
           st.addToast('补药多吃对身体有害');
         }
         st.removeItem(itemId, 1);
-        if (inMaze) this.endPlayerTurn(0);
+        this.endPlayerTurn(0);
         return true;
       }
       if (itemId === 7) {
-        // 大力丸: +20% strength for 10 turns
+        // 大力丸: +20% strength for 10 turns (Maze only)
+        if (!inMaze) { st.addToast('只能在迷宫中使用'); return false; }
         const bonus = Math.trunc((p.stats[C.STAT.STRENGTH] * 20) / 100);
         p.buffs[C.BUFF.STR_UP] = 10;
         p.stats[C.STAT.STRENGTH] += bonus;
@@ -486,46 +503,42 @@
           st.addToast('补药多吃对身体有害');
         }
         st.removeItem(itemId, 1);
-        if (inMaze) this.endPlayerTurn(0);
+        this.endPlayerTurn(0);
         return true;
       }
       if (itemId === 8) {
-        // 太极符
+        // 太极符 (10 turns, eg.mod:0x0f050..0x0f058)
         if (!inMaze) { st.addToast('现在不能使用'); return false; }
         p.buffs[C.BUFF.TAIJI] = 10;
-        st.taijiHits = 5;
-        st.addToast('太极图案环绕周身!');
+        st.taijiHits = 0;
+        st.addToast('太极图案环绕周身! (10回合)');
         st.removeItem(itemId, 1);
         this.endPlayerTurn(0);
         return true;
       }
       if (itemId === 9) {
-        // 招魂符
+        // 招魂符 (same room lure for 20 turns, no teleport; eg.mod:0x0f284..0x0f300)
         if (!inMaze || !this.game.mapEngine.isInRoom(p.tx, p.ty)) {
           st.addToast('只能在房间中使用');
           return false;
         }
-        const enemy = st.entities.find((e, idx) => idx > 0 && e.alive);
+        const enemy = st.entities.find(
+          (e, idx) => idx > 0 && e.alive && this.game.mapEngine.isInSameRoom(p.tx, p.ty, e.tx, e.ty)
+        );
         if (enemy) {
-          for (let d = 0; d < 8; d++) {
-            const tx = p.tx + C.DIR_DX[d];
-            const ty = p.ty + C.DIR_DY[d];
-            if (this.game.mapEngine.isWalkable(tx, ty)) {
-              this.game.mapEngine.moveEntity(enemy, tx, ty);
-              enemy.buffs[C.BUFF.LURE] = 10;
-              st.addToast('一个妖怪被吸引了');
-              break;
-            }
-          }
+          enemy.buffs[C.BUFF.LURE] = 20;
+          enemy.hitFlash = 8;
+          st.addToast('一个妖怪被吸引了');
         } else {
-          st.addToast('附近没有怪物');
+          st.addToast('房间内没有怪物');
         }
         st.removeItem(itemId, 1);
         this.endPlayerTurn(0);
         return true;
       }
       if (itemId === 10) {
-        // 神力符
+        // 神力符 (Maze only)
+        if (!inMaze) { st.addToast('只能在迷宫中使用'); return false; }
         if (p.buffs[C.BUFF.STR_UP] > 0) {
           st.addToast('灵符不灵了');
           return false;
@@ -537,7 +550,7 @@
         st.recalcStats();
         st.addToast(`力量上升 ${bonus}`);
         st.removeItem(itemId, 1);
-        if (inMaze) this.endPlayerTurn(0);
+        this.endPlayerTurn(0);
         return true;
       }
       if (itemId === 11 || itemId === 15 || itemId === 18 || itemId === 19) {
@@ -567,26 +580,24 @@
         return true;
       }
       if (itemId === 16) {
-        // 傀儡娃娃
+        // 傀儡娃娃 (3 turns, eg.mod:0x0f16c..0x0f178)
         if (!inMaze) { st.addToast('现在不能使用'); return false; }
-        p.buffs[C.BUFF.PUPPET] = 10;
-        st.puppetHits = 3;
-        st.addToast('傀儡娃娃护体 (3次反弹)');
+        p.buffs[C.BUFF.PUPPET] = 3;
+        st.puppetHits = 0;
+        st.addToast('傀儡娃娃护体 (3回合反弹)');
         st.removeItem(itemId, 1);
         this.endPlayerTurn(0);
         return true;
       }
       if (itemId === 17) {
-        // 鬼画符
+        // 鬼画符 (fixed 7-entry disguise table, eg.mod:0x0f17c..0x0f1dc & 0x1a2f0)
         if (!inMaze) { st.addToast('现在不能使用'); return false; }
-        const enemies = st.entities.filter((e, idx) => idx > 0 && e.alive);
-        if (enemies.length > 0) {
-          const pick = enemies[this.rand(enemies.length)];
-          st.disguiseNpcId = pick.npcId;
-          st.addToast(`伪装成了 ${pick.name}`);
-        } else {
-          st.addToast('没有可伪装的怪物');
-        }
+        const pool = C.DISGUISE_DBSI_POOL;
+        const dbsiId = pool[this.rand(pool.length)];
+        st.disguiseDbsiId = dbsiId;
+        const match = st.data.db.dbnpc.data.find((r) => r[3] === dbsiId);
+        st.disguiseNpcId = match ? match[0] : -1;
+        st.addToast(`伪装成了 ${match ? match[1] : '妖怪'}`);
         st.removeItem(itemId, 1);
         this.endPlayerTurn(0);
         return true;
@@ -628,7 +639,7 @@
       return null;
     }
 
-    endPlayerTurn(hpCost) {
+    endPlayerTurn(hpCost, isMoveTurn = false) {
       const st = this.state;
       const p = st.player;
       if (hpCost > 0) {
@@ -652,7 +663,7 @@
       if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
 
       // Hunger & Regen tick (eg.mod:0x0ffb4)
-      this.tickHungerAndTiles();
+      this.tickHungerAndTiles(isMoveTurn);
     }
 
     checkDeadEnemies() {
@@ -712,7 +723,9 @@
         if (!e.alive) continue;
         if (e.buffs[C.BUFF.SLEEP] > 0 || e.buffs[C.BUFF.STUN] > 0) continue;
 
-        const disguisedSame = st.disguiseNpcId >= 0 && st.disguiseNpcId === e.npcId;
+        const disguisedSame = st.disguiseDbsiId >= 0
+          ? e.dbsiId === st.disguiseDbsiId
+          : (st.disguiseNpcId >= 0 && st.disguiseNpcId === e.npcId);
         const dx = p.tx - e.tx;
         const dy = p.ty - e.ty;
         const dist = Math.max(Math.abs(dx), Math.abs(dy));
@@ -733,24 +746,23 @@
           let dmg = Math.max(1, base + this.rand(spread) * 2 - spread);
 
           // Break disguise if hit by another monster type
-          if (st.disguiseNpcId >= 0 && st.disguiseNpcId !== e.npcId) {
+          if (
+            (st.disguiseDbsiId >= 0 && st.disguiseDbsiId !== e.dbsiId) ||
+            (st.disguiseDbsiId < 0 && st.disguiseNpcId >= 0 && st.disguiseNpcId !== e.npcId)
+          ) {
             this.breakDisguise();
           }
 
-          // 太极符 dodge check
-          if (p.buffs[C.BUFF.TAIJI] > 0 && st.taijiHits > 0) {
+          // 太极符 dodge check (duration-based, eg.mod:0x0fda4..0x0fde8)
+          if (p.buffs[C.BUFF.TAIJI] > 0) {
             if (this.rand(100) < Math.trunc(p.stats[C.STAT.HUNGER] / 2)) {
-              st.taijiHits--;
-              if (st.taijiHits <= 0) p.buffs[C.BUFF.TAIJI] = 0;
               st.addFloatingText(p.tx, p.ty, 'Miss!', '#8ef0c0');
               continue;
             }
           }
 
-          // 傀儡娃娃 reflect check
-          if (p.buffs[C.BUFF.PUPPET] > 0 && st.puppetHits > 0) {
-            st.puppetHits--;
-            if (st.puppetHits <= 0) p.buffs[C.BUFF.PUPPET] = 0;
+          // 傀儡娃娃 reflect check (duration-based, eg.mod:0x0fdec..0x0fe40)
+          if (p.buffs[C.BUFF.PUPPET] > 0) {
             this.dealDamageToEnemy(e, dmg);
             st.addFloatingText(p.tx, p.ty, '反弹!', '#ffd97d');
             continue;
@@ -769,11 +781,12 @@
             [sx, 0],
             [0, sy],
           ];
+          let moved = false;
           for (const [cx, cy] of candidates) {
             if (cx === 0 && cy === 0) continue;
             const nx = e.tx + cx;
             const ny = e.ty + cy;
-            if (this.game.mapEngine.isWalkable(nx, ny)) {
+            if (this.game.mapEngine.isWalkable(nx, ny) && this.canStepFromTo(e.tx, e.ty, nx, ny)) {
               this.game.mapEngine.moveEntity(e, nx, ny);
               const cd = this.game.scenes && this.game.scenes.dirBetween
                 ? this.game.scenes.dirBetween(0, 0, cx, cy)
@@ -783,7 +796,22 @@
               if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
                 this.game.scenes.syncEntityDirAnim(e, 4);
               }
+              moved = true;
               break;
+            }
+          }
+          if (!moved) {
+            // Fallback orthogonal step (eg.mod:0x01098..0x010cc)
+            const d = this.rand(4) * 2;
+            const nx = e.tx + C.DIR_DX[d];
+            const ny = e.ty + C.DIR_DY[d];
+            if (this.game.mapEngine.isWalkable(nx, ny) && this.canStepFromTo(e.tx, e.ty, nx, ny)) {
+              this.game.mapEngine.moveEntity(e, nx, ny);
+              e.dir = d;
+              e.walkAnimFrames = 12;
+              if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+                this.game.scenes.syncEntityDirAnim(e, 4);
+              }
             }
           }
         } else {
@@ -791,7 +819,7 @@
           const d = this.rand(8);
           const nx = e.tx + C.DIR_DX[d];
           const ny = e.ty + C.DIR_DY[d];
-          if (this.game.mapEngine.isWalkable(nx, ny)) {
+          if (this.game.mapEngine.isWalkable(nx, ny) && this.canStepFromTo(e.tx, e.ty, nx, ny)) {
             this.game.mapEngine.moveEntity(e, nx, ny);
             e.dir = d;
             e.walkAnimFrames = 12;
@@ -850,12 +878,12 @@
       }
     }
 
-    tickHungerAndTiles() {
+    tickHungerAndTiles(isMoveTurn = false) {
       const st = this.state;
       const p = st.player;
       st.turnCounter = (st.turnCounter + 1) % 10;
 
-      if (st.scene === C.SCENE.MAZE) {
+      if (st.scene === C.SCENE.MAZE && isMoveTurn) {
         if (st.turnCounter % 3 === 0) {
           const delta = Math.max(1, Math.trunc((p.stats[C.STAT.MAX_HP] * 3) / 100));
           if (p.stats[C.STAT.HUNGER] > 0) {
@@ -901,7 +929,8 @@
               this.game.vm.start(63);
             } else {
               if (st.curDungeon === 6) {
-                st.packedHiddenTomb = -2;
+                // Exact eg.mod:0x10220..0x1022c bit flag for cleared today
+                st.packedHiddenTomb = (1 << 16) | (st.packedHiddenTomb & 0xffff);
               }
               this.game.scenes.changeScene(C.SCENE.TREASURE);
             }

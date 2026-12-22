@@ -70,6 +70,7 @@
       this.taijiHits = 0;
       this.puppetHits = 0;
       this.disguiseNpcId = -1;
+      this.disguiseDbsiId = -1;
 
       this.entities = [];
       this.player = new Entity(0, 0, 0, 0, 0, '吴铭');
@@ -120,12 +121,12 @@
     recalcStats() {
       const s = this.player.stats;
       const lv = s[C.STAT.LEVEL] || 1;
-      const sta = s[C.STAT.STAMINA] || 0;  // stats[5] (offset 20)
-      const str = s[C.STAT.STRENGTH] || 0; // stats[6] (offset 24)
-      // Verified against eg.mod:0x197d4 AND sample save `s` (597/597, ATK 166, DEF 100)
-      s[C.STAT.MAX_HP] = str + lv * 10;
-      s[C.STAT.ATK] = Math.trunc(sta / 3) + (s[C.STAT.WEAPON_ATK] || 0) + lv * 2;
-      s[C.STAT.DEF] = Math.trunc(str / 5) + (s[C.STAT.ARMOR_DEF] || 0) + lv;
+      const str = s[C.STAT.STRENGTH] || 0; // stats[5] (offset 0x14 = 力量)
+      const sta = s[C.STAT.STAMINA] || 0;  // stats[6] (offset 0x18 = 体力)
+      // Verified against eg.mod:0x197d4 AND sample save `s` (str=123, sta=127 -> 597/597, ATK 166, DEF 100)
+      s[C.STAT.MAX_HP] = sta + lv * 10;
+      s[C.STAT.ATK] = Math.trunc(str / 3) + (s[C.STAT.WEAPON_ATK] || 0) + lv * 2;
+      s[C.STAT.DEF] = Math.trunc(sta / 5) + (s[C.STAT.ARMOR_DEF] || 0) + lv;
       if (s[C.STAT.HP] > s[C.STAT.MAX_HP]) {
         s[C.STAT.HP] = s[C.STAT.MAX_HP];
       }
@@ -329,12 +330,16 @@
     }
 
     // ---- Serialization: localStorage JSON ----
-    saveToLocalStorage() {
+    saveToLocalStorage(force = false) {
       const isWorld = (sc) => sc === C.SCENE.TOWN || sc === C.SCENE.MAZE || sc === C.SCENE.TREASURE;
       const saveScene = isWorld(this.scene) ? this.scene : this.prevScene;
-      if (!isWorld(saveScene)) {
+      if (!force && !isWorld(saveScene)) {
         return false;
       }
+      const outScene = force ? (this.curSceneState || C.SCENE.TOWN) : saveScene;
+      const outMapId = force ? (this.curMapId || 2) : this.curMapId;
+      const outDungeon = force ? 0 : this.curDungeon;
+      const outFloor = force ? 1 : this.curFloor;
       const payload = {
         v: 2,
         stats: Array.from(this.player.stats),
@@ -342,25 +347,26 @@
         inventory: this.inventory,
         storage: this.storage,
         skills: this.skills,
-        curSceneState: saveScene,
-        curMapId: this.curMapId,
-        curDungeon: this.curDungeon,
-        curFloor: this.curFloor,
+        curSceneState: outScene,
+        curMapId: outMapId,
+        curDungeon: outDungeon,
+        curFloor: outFloor,
         packedHiddenTomb: this.packedHiddenTomb,
         hiddenTombX: this.hiddenTombX,
         hiddenTombY: this.hiddenTombY,
         hiddenTombDate: this.hiddenTombDate,
         staPillBonus: this.staPillBonus,
         strPillBonus: this.strPillBonus,
-        playerPos: { tx: this.player.tx, ty: this.player.ty, dir: this.player.dir },
+        playerPos: force ? null : { tx: this.player.tx, ty: this.player.ty, dir: this.player.dir },
         playerBuffs: Array.from(this.player.buffs),
         taijiHits: this.taijiHits,
         puppetHits: this.puppetHits,
         disguiseNpcId: this.disguiseNpcId,
+        disguiseDbsiId: this.disguiseDbsiId,
         turnCounter: this.turnCounter,
         bgmId: this.bgmId,
       };
-      if (saveScene === C.SCENE.MAZE && this.map && this.map.isMaze) {
+      if (!force && saveScene === C.SCENE.MAZE && this.map && this.map.isMaze) {
         payload.mazeSnapshot = {
           w: this.map.w,
           h: this.map.h,
@@ -384,7 +390,7 @@
           })),
         };
       }
-      if (saveScene === C.SCENE.TREASURE && this.map && this.treasure) {
+      if (!force && saveScene === C.SCENE.TREASURE && this.map && this.treasure) {
         payload.treasureSnapshot = {
           l0: Array.from(this.map.l0),
           l2: Array.from(this.map.l2),
@@ -423,6 +429,11 @@
         this.resetAll();
         for (let i = 0; i < Math.min(26, p.stats.length); i++) this.player.stats[i] = p.stats[i];
         for (let i = 0; i < Math.min(30, (p.flags || []).length); i++) this.flags[i] = p.flags[i];
+        // Guard 31-bit ms wraparound on shop restock timestamps (flags[25..27])
+        const now31 = Date.now() & 0x7fffffff;
+        for (const k of [25, 26, 27]) {
+          if (this.flags[k] > now31) this.flags[k] = 0;
+        }
         this.inventory = Array.isArray(p.inventory) ? p.inventory.map((x) => ({ id: x.id, qty: x.qty })) : [];
         this.storage = Array.isArray(p.storage) ? p.storage.map((x) => ({ id: x.id, qty: x.qty })) : [];
         this.skills = Array.isArray(p.skills)
@@ -444,6 +455,7 @@
           taijiHits: p.taijiHits || 0,
           puppetHits: p.puppetHits || 0,
           disguiseNpcId: typeof p.disguiseNpcId === 'number' ? p.disguiseNpcId : -1,
+          disguiseDbsiId: typeof p.disguiseDbsiId === 'number' ? p.disguiseDbsiId : -1,
           turnCounter: p.turnCounter || 0,
           bgmId: typeof p.bgmId === 'number' ? p.bgmId : -1,
           mazeSnapshot: p.mazeSnapshot || null,

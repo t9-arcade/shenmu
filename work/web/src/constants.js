@@ -16,8 +16,8 @@
     HP: 0,
     MAX_HP: 2,
     HUNGER: 4,
-    STAMINA: 5,
-    STRENGTH: 6,
+    STRENGTH: 5, // 力量 (eg.mod offset 0x14 -> ATK / 3, 大力丸/神力符)
+    STAMINA: 6,  // 体力 (eg.mod offset 0x18 -> MAX_HP & DEF / 5, 聚元丹)
     ATK: 7,
     DEF: 8,
     WEAPON_ATK: 9,
@@ -73,6 +73,9 @@
   // Boss NPC IDs
   const BOSS_NPC_IDS = new Set([12, 15, 18, 21]);
 
+  // Item 17 (鬼画符) fixed disguise DBSI pool (eg.mod:0x1a2f0)
+  const DISGUISE_DBSI_POOL = [16, 10, 8, 14, 13, 7, 23];
+
   // Buff slot names
   const BUFF = {
     SLEEP: 0,
@@ -113,6 +116,7 @@
     DUNGEON_NAMES,
     TREASURE_TILES,
     BOSS_NPC_IDS,
+    DISGUISE_DBSI_POOL,
     BUFF,
     MTILE,
   };

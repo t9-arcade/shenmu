@@ -295,14 +295,14 @@
           case 0xca: { // HAS_ITEM item_id, dst_reg, unused
             const itemId = this.val(args[0]);
             const qty = st.getItemQty(itemId);
-            this.setRegIndirect(args[1], qty);
+            this.setReg(args[1], qty);
             this.pc++;
             break;
           }
           case 0xcb: { // GET_FLAG flag_idx, dst_reg
             const fi = this.val(args[0]);
             const v = fi >= 0 && fi < st.flags.length ? st.flags[fi] : 0;
-            this.setRegIndirect(args[1], v);
+            this.setReg(args[1], v);
             this.pc++;
             break;
           }
@@ -421,7 +421,7 @@
             if (vIdx === 0) out = st.curSceneState;
             else if (vIdx === 1) out = st.curSceneState === C.SCENE.MAZE ? st.curDungeon : st.curMapId;
             else if (vIdx === 2) out = st.curFloor;
-            this.setRegIndirect(args[1], out);
+            this.setReg(args[1], out);
             this.pc++;
             break;
           }
@@ -498,7 +498,10 @@
             const vi = this.val(args[0]);
             const v = this.val(args[1]);
             if (vi === 0) st.curSceneState = v;
-            else if (vi === 1) st.curDungeon = v;
+            else if (vi === 1) {
+              st.curDungeon = v;
+              st.curMapId = v;
+            }
             else if (vi === 2) st.curFloor = v;
             this.pc++;
             break;
@@ -550,7 +553,7 @@
           }
           case 0xeb: { // LAMP_SEARCH dst_reg (eg.mod:0x17084)
             const res = this.doLampSearch();
-            this.setRegIndirect(args[0], res);
+            this.setReg(args[0], res);
             this.pc++;
             break;
           }
@@ -584,7 +587,7 @@
 
       if (!this.running && !this.dialog && !this.choice) {
         if (this.scriptId === 74) {
-          this.state.saveToLocalStorage();
+          this.state.saveToLocalStorage(true);
         }
         const cb = this.onDone;
         this.onDone = null;
@@ -594,32 +597,43 @@
 
     doLampSearch() {
       const st = this.state;
-      // Only works in 村外 (map_id 3)
+      // Only works in 村外 (map_id 3, eg.mod:0x17084..0x17178)
       if (st.scene !== C.SCENE.TOWN || st.curMapId !== 3 || !st.map) return -1;
       const now = new Date();
       const todayCode = (now.getMonth() + 1) * 210 + now.getDate() * 7 + now.getDay();
-      if (st.hiddenTombDate === todayCode && st.packedHiddenTomb === -2) return -2;
-
-      if (st.hiddenTombDate !== todayCode || st.hiddenTombX < 0) {
-        st.hiddenTombDate = todayCode;
-        st.packedHiddenTomb = todayCode;
-        // Pick a random walkable tile on Map 3
-        for (let tries = 0; tries < 200; tries++) {
-          const rx = 1 + Math.floor(Math.random() * (st.map.w - 2));
-          const ry = 2 + Math.floor(Math.random() * (st.map.h - 4));
-          if (st.map.l2[ry * st.map.w + rx] === 0) {
-            st.hiddenTombX = rx;
-            st.hiddenTombY = ry;
-            break;
-          }
-        }
+      if (
+        ((st.packedHiddenTomb >>> 16) !== 0 && (st.packedHiddenTomb & 0xffff) === todayCode) ||
+        (st.hiddenTombDate === todayCode && st.packedHiddenTomb === -2)
+      ) {
+        return -2;
       }
+
+      st.packedHiddenTomb = todayCode;
+      st.hiddenTombDate = todayCode;
+      // Deterministic daily coordinate seeded from todayCode
+      let seed = (todayCode * 1103515245 + 12345) >>> 0;
+      const nextRand = (m) => {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+        return ((seed >>> 16) % m);
+      };
+      let foundX = 10;
+      let foundY = 10;
+      for (let tries = 0; tries < 200; tries++) {
+        const rx = nextRand(Math.min(20, st.map.w));
+        const ry = 1 + nextRand(Math.min(19, st.map.h - 1));
+        if (ry === 0 && rx >= 9 && rx <= 11) continue;
+        const c = st.map.l2[ry * st.map.w + rx];
+        if (c >= 1 && c <= 99) continue;
+        foundX = rx;
+        foundY = ry;
+        break;
+      }
+      st.hiddenTombX = foundX;
+      st.hiddenTombY = foundY;
+
       const dx = st.hiddenTombX - st.player.tx;
       const dy = st.hiddenTombY - st.player.ty;
-      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
-        // Signal entry; packedHiddenTomb is marked -2 only after clearing Dungeon 6 (eg.mod 0x10220)
-        return 8;
-      }
+      if (dx === 0 && dy === 0) return 8;
       const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
       const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
       for (let d = 0; d < 8; d++) {

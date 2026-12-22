@@ -178,9 +178,13 @@
     drawEntityPixels(state, ent, ox, oy) {
       const pctx = this.pctx;
       let siId = ent.dbsiId;
-      if (ent === state.player && state.disguiseNpcId >= 0) {
-        const npcInfo = state.getDbNpc(state.disguiseNpcId);
-        if (npcInfo) siId = npcInfo.dbsiId;
+      if (ent === state.player) {
+        if (state.disguiseDbsiId >= 0) {
+          siId = state.disguiseDbsiId;
+        } else if (state.disguiseNpcId >= 0) {
+          const npcInfo = state.getDbNpc(state.disguiseNpcId);
+          if (npcInfo) siId = npcInfo.dbsiId;
+        }
       }
       const si = state.getDbSi(siId);
       const spr = this.data.sprs[si.sprIdx];
@@ -438,6 +442,7 @@
           const i = ty * map.w + tx;
           const t0 = map.l0[i];
           if (map.isMaze) {
+            if (map.explored && !map.explored[i]) continue;
             if (t0 === C.MTILE.EXIT) ctx.fillStyle = '#4adede';
             else if (t0 === C.MTILE.CHEST) ctx.fillStyle = '#f4c542';
             else if (t0 === C.MTILE.FLOOR || t0 === C.MTILE.FLOOR_ALT) ctx.fillStyle = '#5a5068';
@@ -450,6 +455,7 @@
       }
       for (const e of state.entities) {
         if (!e.alive) continue;
+        if (map.isMaze && map.explored && e !== state.player && !map.explored[e.ty * map.w + e.tx]) continue;
         ctx.fillStyle = e === state.player ? '#5ef27a' : '#ff5252';
         ctx.fillRect(ox + e.tx * cell, oy + e.ty * cell, cell, cell);
       }

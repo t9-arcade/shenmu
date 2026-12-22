@@ -125,6 +125,14 @@
       } else if (target === C.SCENE.TOWN) {
         st.curSceneState = C.SCENE.TOWN;
         st.bgImageId = -1;
+        // Clear temporary Maze buffs & pill trackers without subtracting stats (matches eg.mod Maze object teardown)
+        st.player.buffs.fill(0);
+        st.staPillBonus = 0;
+        st.strPillBonus = 0;
+        st.taijiHits = 0;
+        st.puppetHits = 0;
+        st.disguiseNpcId = -1;
+        st.disguiseDbsiId = -1;
         st.recalcStats();
         st.player.stats[C.STAT.HP] = st.player.stats[C.STAT.MAX_HP];
         st.player.stats[C.STAT.HUNGER] = 100;
@@ -142,6 +150,13 @@
       } else if (target === C.SCENE.TREASURE) {
         st.curSceneState = C.SCENE.TREASURE;
         st.bgImageId = -1;
+        st.player.buffs.fill(0);
+        st.staPillBonus = 0;
+        st.strPillBonus = 0;
+        st.taijiHits = 0;
+        st.puppetHits = 0;
+        st.disguiseNpcId = -1;
+        st.disguiseDbsiId = -1;
         g.mapEngine.initTreasureRoom();
       }
     }
@@ -175,6 +190,7 @@
         st.taijiHits = resume.taijiHits || 0;
         st.puppetHits = resume.puppetHits || 0;
         st.disguiseNpcId = typeof resume.disguiseNpcId === 'number' ? resume.disguiseNpcId : -1;
+        st.disguiseDbsiId = typeof resume.disguiseDbsiId === 'number' ? resume.disguiseDbsiId : -1;
         st.turnCounter = resume.turnCounter || 0;
       };
 
@@ -382,9 +398,13 @@
         }
         e.animTimerMs = (e.animTimerMs || 0) + 1000 / 60;
         let siId = e.dbsiId;
-        if (e === st.player && st.disguiseNpcId >= 0) {
-          const npcInfo = st.getDbNpc(st.disguiseNpcId);
-          if (npcInfo) siId = npcInfo.dbsiId;
+        if (e === st.player) {
+          if (st.disguiseDbsiId >= 0) {
+            siId = st.disguiseDbsiId;
+          } else if (st.disguiseNpcId >= 0) {
+            const npcInfo = st.getDbNpc(st.disguiseNpcId);
+            if (npcInfo) siId = npcInfo.dbsiId;
+          }
         }
         const si = st.getDbSi(siId);
         const spr = st.data.sprs[si.sprIdx];
@@ -454,17 +474,6 @@
           this.cancelAutoPath();
           this.game.vm.start(66);
           return;
-        } else if (
-          st.curMapId === 3 &&
-          st.hiddenTombX === p.tx &&
-          st.hiddenTombY === p.ty &&
-          st.packedHiddenTomb !== -2
-        ) {
-          this.cancelAutoPath();
-          st.curDungeon = 6;
-          st.curFloor = 1;
-          this.changeScene(C.SCENE.MAZE);
-          return;
         }
         if (st.frameTick % 8 === 0) {
           this.updateTownNpcs();
@@ -493,9 +502,13 @@
       const st = this.state;
       if (!ent || ent.npcId === 20) return;
       let siId = ent.dbsiId;
-      if (ent === st.player && st.disguiseNpcId >= 0) {
-        const npcInfo = st.getDbNpc(st.disguiseNpcId);
-        if (npcInfo) siId = npcInfo.dbsiId;
+      if (ent === st.player) {
+        if (st.disguiseDbsiId >= 0) {
+          siId = st.disguiseDbsiId;
+        } else if (st.disguiseNpcId >= 0) {
+          const npcInfo = st.getDbNpc(st.disguiseNpcId);
+          if (npcInfo) siId = npcInfo.dbsiId;
+        }
       }
       const si = st.getDbSi(siId);
       const spr = st.data.sprs[si.sprIdx];
@@ -1203,14 +1216,22 @@
             s[C.STAT.STAMINA]++; s[C.STAT.STAT_POINTS]--; st.recalcStats(); g.audio.playSfx('select');
           } else if (st.menuCursor === 1 && s[C.STAT.STAT_POINTS] > 0) {
             s[C.STAT.STRENGTH]++; s[C.STAT.STAT_POINTS]--; st.recalcStats(); g.audio.playSfx('select');
-          } else if (st.menuCursor === 2 && st.getEquippedWeaponId() > 0) {
-            st.setEquipped(0, st.getEquippedArmorId());
-            s[C.STAT.WEAPON_ATK] = 0; s[C.STAT.RANGE_MASK] = 0; st.recalcStats();
-            st.addToast('已卸下武器');
-          } else if (st.menuCursor === 3 && st.getEquippedArmorId() > 0) {
-            st.setEquipped(st.getEquippedWeaponId(), 0);
-            s[C.STAT.ARMOR_DEF] = 0; st.recalcStats();
-            st.addToast('已卸下防具');
+          } else if (st.menuCursor === 2) {
+            const oldW = st.getEquippedWeaponId();
+            if (oldW > 0) {
+              st.addItem(oldW, 1);
+              st.setEquipped(0, st.getEquippedArmorId());
+              s[C.STAT.WEAPON_ATK] = 0; s[C.STAT.RANGE_MASK] = 0; st.recalcStats();
+              st.addToast('已卸下武器');
+            }
+          } else if (st.menuCursor === 3) {
+            const oldA = st.getEquippedArmorId();
+            if (oldA > 0) {
+              st.addItem(oldA, 1);
+              st.setEquipped(st.getEquippedWeaponId(), 0);
+              s[C.STAT.ARMOR_DEF] = 0; st.recalcStats();
+              st.addToast('已卸下防具');
+            }
           }
         }
         return;
@@ -1656,8 +1677,8 @@
       const actions = [
         `体力: ${s[C.STAT.STAMINA]}  ${s[C.STAT.STAT_POINTS] > 0 ? '[+1]' : ''}`,
         `力量: ${s[C.STAT.STRENGTH]}  ${s[C.STAT.STAT_POINTS] > 0 ? '[+1]' : ''}`,
-        `武器: ${wItem ? wItem.name : '无'}`,
-        `防具: ${aItem ? aItem.name : '无'}`,
+        `武器: ${wItem ? wItem.name + ' [卸下]' : '无'}`,
+        `防具: ${aItem ? aItem.name + ' [卸下]' : '无'}`,
       ];
       for (let i = 0; i < actions.length; i++) {
         const iy = 198 + i * 20;
@@ -1772,8 +1793,6 @@
         ctx.fillText('没有任何道具', 74, 150);
       } else {
         const visible = 8;
-        const eqW = st.getEquippedWeaponId();
-        const eqA = st.getEquippedArmorId();
         for (let i = 0; i < visible; i++) {
           const idx = st.menuScroll + i;
           if (idx >= list.length) break;
@@ -1788,8 +1807,7 @@
           } else {
             ctx.fillStyle = '#efe5cf';
           }
-          const eqTag = (item.id === eqW || item.id === eqA) ? '[装]' : '';
-          ctx.fillText(`${idx === st.menuCursor ? '▸' : ' '}${item.name}${eqTag}`, 20, iy + 14);
+          ctx.fillText(`${idx === st.menuCursor ? '▸' : ' '}${item.name}`, 20, iy + 14);
           ctx.textAlign = 'right';
           const rightTxt =
             st.scene === C.SCENE.SHOP_BUY

@@ -77,8 +77,8 @@
       if (showHud) {
         if (p.buffs[C.BUFF.STA_UP] > 0) pBuffs.push(`体+${p.buffs[C.BUFF.STA_UP]}`);
         if (p.buffs[C.BUFF.STR_UP] > 0) pBuffs.push(`力+${p.buffs[C.BUFF.STR_UP]}`);
-        if (p.buffs[C.BUFF.TAIJI] > 0) pBuffs.push(`太极${st.taijiHits || p.buffs[C.BUFF.TAIJI]}`);
-        if (p.buffs[C.BUFF.PUPPET] > 0) pBuffs.push(`傀儡${st.puppetHits || p.buffs[C.BUFF.PUPPET]}`);
+        if (p.buffs[C.BUFF.TAIJI] > 0) pBuffs.push(`太极${p.buffs[C.BUFF.TAIJI]}`);
+        if (p.buffs[C.BUFF.PUPPET] > 0) pBuffs.push(`傀儡${p.buffs[C.BUFF.PUPPET]}`);
         if (st.disguiseNpcId >= 0) pBuffs.push('伪装');
       }
       const buffsText = pBuffs.join('  ');
