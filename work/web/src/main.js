@@ -63,7 +63,7 @@
         st.prevScene === C.SCENE.TOWN ||
         st.prevScene === C.SCENE.MAZE ||
         st.prevScene === C.SCENE.TREASURE;
-      const showHud = Boolean(worldScene && st.scene !== C.SCENE.CUTSCENE && !this.vm.dialog);
+      const showHud = Boolean(worldScene && st.scene !== C.SCENE.CUTSCENE);
       const showBottom = showHud && !this.isMobile;
 
       const p = st.player;
