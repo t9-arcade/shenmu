@@ -371,6 +371,9 @@
                 for (let d = 0; d < 8; d++) {
                   if (C.DIR_DX[d] === sx && C.DIR_DY[d] === sy) {
                     ent.dir = d;
+                    if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+                      this.game.scenes.syncEntityDirAnim(ent, 0);
+                    }
                     break;
                   }
                 }

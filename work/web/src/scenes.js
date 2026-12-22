@@ -196,6 +196,14 @@
             e.pixelOffY = e.moveStartOffY * t;
           }
         }
+        if (e.walkAnimFrames > 0) {
+          e.walkAnimFrames--;
+          if (e.walkAnimFrames <= 0 && e.moveStepFrames <= 0) {
+            this.syncEntityDirAnim(e, 0);
+            e.animFrame = 0;
+            e.animTimerMs = 0;
+          }
+        }
         e.animTimerMs = (e.animTimerMs || 0) + 1000 / 60;
         let siId = e.dbsiId;
         if (e === st.player && st.disguiseNpcId >= 0) {
@@ -313,7 +321,8 @@
       const si = st.getDbSi(siId);
       const spr = st.data.sprs[si.sprIdx];
       if (!spr || !spr.anims || spr.anims.length < 4) return;
-      const target = actionOffset + this.dirToAnim4(ent.dir);
+      const offset = (actionOffset > 0 && spr.anims.length < actionOffset + 4) ? 0 : actionOffset;
+      const target = offset + this.dirToAnim4(ent.dir);
       if (target < spr.anims.length && ent.animId !== target) {
         ent.animId = target;
         ent.animFrame = 0;
@@ -330,7 +339,8 @@
       if (!this.game.mapEngine.isWalkable(nx, ny)) return false;
       if (st.curMapId === 3 && ny === 0 && nx >= 9 && nx <= 11) return false;
       ent.dir = d;
-      this.syncEntityDirAnim(ent, 0);
+      this.syncEntityDirAnim(ent, 4);
+      ent.walkAnimFrames = durationFrames;
       const oldX = ent.tx;
       const oldY = ent.ty;
       this.game.mapEngine.moveEntity(ent, nx, ny, true);
@@ -848,14 +858,18 @@
       const st = this.state;
       const p = st.player;
       p.dir = dir & 7;
-      this.syncEntityDirAnim(p, 0);
-      p.animFrame = 0;
-      p.animTimerMs = 0;
       const nx = p.tx + C.DIR_DX[p.dir];
       const ny = p.ty + C.DIR_DY[p.dir];
-      if (!st.map || nx < 0 || ny < 0 || nx >= st.map.w || ny >= st.map.h) return undefined;
-      if (st.map.l2[ny * st.map.w + nx] !== 0) return undefined;
+      if (!st.map || nx < 0 || ny < 0 || nx >= st.map.w || ny >= st.map.h || st.map.l2[ny * st.map.w + nx] !== 0) {
+        p.walkAnimFrames = 0;
+        this.syncEntityDirAnim(p, 0);
+        p.animFrame = 0;
+        p.animTimerMs = 0;
+        return undefined;
+      }
       this.game.mapEngine.moveEntity(p, nx, ny);
+      p.walkAnimFrames = 12;
+      this.syncEntityDirAnim(p, 4);
       this.game.audio.playSfx('step');
       const tile = st.map.l0[ny * st.map.w + nx];
       const tr = st.treasure;

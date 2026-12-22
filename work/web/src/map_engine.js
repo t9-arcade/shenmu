@@ -379,6 +379,9 @@
       const st = this.state;
       const ent = st.spawnEntity(npcId, tx, ty);
       ent.dir = this.randInt(8);
+      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+        this.game.scenes.syncEntityDirAnim(ent, 0);
+      }
       if (isBoss) {
         const hp = pLv * (baseDiff + 20);
         ent.stats[C.STAT.HP] = hp;
@@ -425,6 +428,9 @@
       st.player.tx = 5;
       st.player.ty = 5;
       st.player.dir = 4;
+      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+        this.game.scenes.syncEntityDirAnim(st.player, 0);
+      }
       st.clearNpcs();
       if (st.map) st.map.l2[5 * st.map.w + 5] = 100;
       this.game.vm.start(78);

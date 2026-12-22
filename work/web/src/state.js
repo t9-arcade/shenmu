@@ -30,6 +30,7 @@
       this.moveStepTotal = 0;
       this.moveStartOffX = 0;
       this.moveStartOffY = 0;
+      this.walkAnimFrames = 0;
       this.moveQueue = null; // { dx, dy, remaining, total }
     }
   }

@@ -62,17 +62,26 @@
       const st = this.state;
       const p = st.player;
       p.dir = dir & 7;
-      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
-        this.game.scenes.syncEntityDirAnim(p, 0);
-        p.animFrame = 0;
-        p.animTimerMs = 0;
-      }
       const nx = p.tx + C.DIR_DX[p.dir];
       const ny = p.ty + C.DIR_DY[p.dir];
-      if (!st.map || nx < 0 || ny < 0 || nx >= st.map.w || ny >= st.map.h) return false;
+      if (!st.map || nx < 0 || ny < 0 || nx >= st.map.w || ny >= st.map.h) {
+        p.walkAnimFrames = 0;
+        if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+          this.game.scenes.syncEntityDirAnim(p, 0);
+          p.animFrame = 0;
+          p.animTimerMs = 0;
+        }
+        return false;
+      }
 
       const cell = st.map.l2[ny * st.map.w + nx];
       if (cell >= 101) {
+        p.walkAnimFrames = 0;
+        if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+          this.game.scenes.syncEntityDirAnim(p, 0);
+          p.animFrame = 0;
+          p.animTimerMs = 0;
+        }
         // Bump into enemy -> normal melee attack!
         if (st.scene === C.SCENE.MAZE) {
           this.playerNormalAttack();
@@ -90,9 +99,21 @@
         }
         return false;
       }
-      if (cell !== 0) return false;
+      if (cell !== 0) {
+        p.walkAnimFrames = 0;
+        if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+          this.game.scenes.syncEntityDirAnim(p, 0);
+          p.animFrame = 0;
+          p.animTimerMs = 0;
+        }
+        return false;
+      }
 
       this.game.mapEngine.moveEntity(p, nx, ny);
+      p.walkAnimFrames = 12;
+      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+        this.game.scenes.syncEntityDirAnim(p, 4);
+      }
       this.game.audio.playSfx('step');
       if (st.scene === C.SCENE.MAZE) {
         this.endPlayerTurn(0);
@@ -103,6 +124,7 @@
     playerNormalAttack() {
       const st = this.state;
       const p = st.player;
+      p.walkAnimFrames = 0;
       if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
         this.game.scenes.syncEntityDirAnim(p, 8);
       }
@@ -558,6 +580,14 @@
 
         if (!disguisedSame && this.canEnemyAttack(e, p)) {
           // Enemy attacks player!
+          const ad = this.game.scenes && this.game.scenes.dirBetween
+            ? this.game.scenes.dirBetween(e.tx, e.ty, p.tx, p.ty)
+            : -1;
+          if (ad >= 0) e.dir = ad;
+          e.walkAnimFrames = 0;
+          if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+            this.game.scenes.syncEntityDirAnim(e, 8);
+          }
           let base = e.stats[C.STAT.ATK] - p.stats[C.STAT.DEF];
           if (base <= 0) base = 1;
           const spread = Math.trunc(base / 3);
@@ -606,6 +636,14 @@
             const ny = e.ty + cy;
             if (this.game.mapEngine.isWalkable(nx, ny)) {
               this.game.mapEngine.moveEntity(e, nx, ny);
+              const cd = this.game.scenes && this.game.scenes.dirBetween
+                ? this.game.scenes.dirBetween(0, 0, cx, cy)
+                : -1;
+              if (cd >= 0) e.dir = cd;
+              e.walkAnimFrames = 12;
+              if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+                this.game.scenes.syncEntityDirAnim(e, 4);
+              }
               break;
             }
           }
@@ -617,6 +655,10 @@
           if (this.game.mapEngine.isWalkable(nx, ny)) {
             this.game.mapEngine.moveEntity(e, nx, ny);
             e.dir = d;
+            e.walkAnimFrames = 12;
+            if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+              this.game.scenes.syncEntityDirAnim(e, 4);
+            }
           }
         }
       }
