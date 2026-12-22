@@ -107,7 +107,8 @@ def extract_dball():
                 if c in str_cols:
                     off, ln = struct.unpack_from('<HH', buf, pos)
                     if off >= table_end and off + ln <= len(buf):
-                        s = buf[off:off + ln].rstrip(b'\x00').decode('utf-8', errors='replace')
+                        # DBS0 string length includes a 1-byte terminator slot; dbnpc[7] has a corrupt 0xE4 there
+                        s = buf[off:off + max(0, ln - 1)].rstrip(b'\x00').decode('utf-8', errors='replace')
                     else:
                         s = ''
                     row.append(s)

@@ -39,7 +39,7 @@
         this.audio.loadSoundFont('assets/sound/WindowsGM.sf2');
         const [manifest, db, maps, sprs, scripts] = await Promise.all([
           fetch('assets/manifest.json').then((r) => r.json()),
-          fetch('assets/dball.json').then((r) => r.json()),
+          fetch('assets/dball.json?v=2').then((r) => r.json()),
           fetch('assets/maps.json').then((r) => r.json()),
           fetch('assets/spr.json').then((r) => r.json()),
           fetch('assets/scripts.json').then((r) => r.json()),

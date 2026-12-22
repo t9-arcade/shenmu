@@ -12,6 +12,7 @@
       this.scriptId = -1;
       this.insts = [];
       this.pc = 0;
+      this.callStack = [];
       this.running = false;
       this.waitTimer = 0;
 
@@ -33,6 +34,7 @@
       this.scriptId = scriptId;
       this.insts = sc.insts;
       this.pc = 0;
+      this.callStack = [];
       this.running = true;
       this.waitTimer = 0;
       this.dialog = null;
@@ -43,6 +45,7 @@
 
     stop() {
       this.running = false;
+      this.callStack = [];
       this.dialog = null;
       this.choice = null;
       this.waitTimer = 0;
@@ -184,6 +187,13 @@
           break;
         }
         if (this.pc < 0 || this.pc >= this.insts.length) {
+          if (this.callStack.length > 0) {
+            const ret = this.callStack.pop();
+            this.scriptId = ret.scriptId;
+            this.insts = ret.insts;
+            this.pc = ret.pc;
+            continue;
+          }
           this.running = false;
           break;
         }
@@ -234,8 +244,15 @@
           case 0x68: // JMP target
             this.pc = this.val(args[0]);
             break;
-          case 0x69: // END
-            this.running = false;
+          case 0x69: // END / RETURN
+            if (this.callStack.length > 0) {
+              const ret = this.callStack.pop();
+              this.scriptId = ret.scriptId;
+              this.insts = ret.insts;
+              this.pc = ret.pc;
+            } else {
+              this.running = false;
+            }
             break;
           case 0xc8: { // DIALOG text, speaker_npc_id, style
             const raw = args[0] && args[0][0] === 0x10 ? args[0][1] : '';
@@ -340,19 +357,24 @@
             this.pc++;
             break;
           }
-          case 0xd2: { // MOVE_NPC npc_id, dir, steps
+          case 0xd2: { // MOVE_NPC_TO npc_id, tx, ty
             const ent = st.findEntityByNpcId(this.val(args[0]));
-            const dir = this.val(args[1]) & 7;
-            const steps = Math.max(1, Math.min(10, Math.round(this.val(args[2]) / 4) || 1));
-            if (ent && st.map) {
-              ent.dir = dir;
-              const nx = ent.tx + C.DIR_DX[dir] * (steps > 0 ? 1 : 0);
-              const ny = ent.ty + C.DIR_DY[dir] * (steps > 0 ? 1 : 0);
-              if (nx >= 0 && ny >= 0 && nx < st.map.w && ny < st.map.h) {
-                if (st.map.l2[ny * st.map.w + nx] === 0) {
-                  this.game.mapEngine.moveEntity(ent, nx, ny);
+            const tx = this.val(args[1]);
+            const ty = this.val(args[2]);
+            if (ent && st.map && tx >= 0 && ty >= 0 && tx < st.map.w && ty < st.map.h) {
+              const dx = tx - ent.tx;
+              const dy = ty - ent.ty;
+              if (dx !== 0 || dy !== 0) {
+                const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
+                const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
+                for (let d = 0; d < 8; d++) {
+                  if (C.DIR_DX[d] === sx && C.DIR_DY[d] === sy) {
+                    ent.dir = d;
+                    break;
+                  }
                 }
               }
+              this.game.mapEngine.moveEntity(ent, tx, ty);
             }
             this.pc++;
             break;
@@ -438,15 +460,22 @@
             this.pc++;
             break;
           }
-          case 0xe2: { // CALL_SCRIPT script_id (chaining/jump)
+          case 0xe2: { // CALL_SCRIPT script_id (with return stack)
             const nextId = this.val(args[0]);
             const sc = st.data.scripts[nextId];
             if (sc && sc.insts.length) {
+              if (this.callStack.length < 32) {
+                this.callStack.push({
+                  scriptId: this.scriptId,
+                  insts: this.insts,
+                  pc: this.pc + 1,
+                });
+              }
               this.scriptId = nextId;
               this.insts = sc.insts;
               this.pc = 0;
             } else {
-              this.running = false;
+              this.pc++;
             }
             break;
           }
