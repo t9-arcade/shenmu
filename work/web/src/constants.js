@@ -28,7 +28,8 @@
     STAT_POINTS: 18,
     GOLD: 19,
     RANGE_MASK: 20,   // 0=1-tile, 8=3-dir, 16=2-tile, 24=2-tile+3-dir
-    DISGUISE_SPR: 21, // enemy disguise flag
+    AI_MODE: 21,      // (interval << 16) | mode: 0=idle, 1=wander, 2=default, 3=approach, 4=flee
+    DISGUISE_SPR: 21, // alias kept for compatibility
     LAST_HP_DELTA: 25,
   };
 

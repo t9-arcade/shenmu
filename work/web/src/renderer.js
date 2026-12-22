@@ -145,6 +145,34 @@
           if (t1 > 0) this.drawTile(tileset, t1, tx * C.TILE_SIZE + ox, ty * C.TILE_SIZE + oy);
         }
       }
+
+      // Head emote bubbles (dbsi[22] / op 0xd5) draw above overhead layer
+      for (const ent of sorted) {
+        if (ent.effectTimer > 0) {
+          this.drawEntityEffectPixels(state, ent, ox, oy);
+        }
+      }
+    }
+
+    drawEntityEffectPixels(state, ent, ox, oy) {
+      if (ent.effectId < 0) return;
+      const si = state.getDbSi(22);
+      const spr = this.data.sprs[si.sprIdx];
+      const img = this.data.images[si.imgIdx];
+      if (!spr || !img || !spr.anims || !spr.anims.length) return;
+      const anim = spr.anims[ent.effectId % spr.anims.length];
+      if (!anim || !anim.frames || !anim.frames.length) return;
+      const af = anim.frames[Math.floor(state.frameTick / 8) % anim.frames.length];
+      const frame = spr.frames[af[0]];
+      if (!frame || !frame.parts) return;
+      const sx = ent.tx * C.TILE_SIZE + 8 + Math.round(ent.pixelOffX) + ox;
+      const sy = ent.ty * C.TILE_SIZE + 14 + Math.round(ent.pixelOffY) + oy - (ent.npcId === 20 ? 24 : 28);
+      for (const part of frame.parts) {
+        const mod = spr.modules[part[0]];
+        if (!mod) continue;
+        const [mx, my, mw, mh] = mod;
+        this.pctx.drawImage(img, mx, my, mw, mh, sx + part[1], sy + part[2], mw, mh);
+      }
     }
 
     drawEntityPixels(state, ent, ox, oy) {

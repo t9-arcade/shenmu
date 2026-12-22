@@ -182,6 +182,18 @@
         if (!e.alive) continue;
         if (e.hitFlash > 0) e.hitFlash--;
         if (e.effectTimer > 0) e.effectTimer--;
+        if (e.moveStepFrames > 0) {
+          e.moveStepFrames--;
+          if (e.moveStepFrames <= 0 || e.moveStepTotal <= 0) {
+            e.moveStepFrames = 0;
+            e.pixelOffX = 0;
+            e.pixelOffY = 0;
+          } else {
+            const t = e.moveStepFrames / e.moveStepTotal;
+            e.pixelOffX = e.moveStartOffX * t;
+            e.pixelOffY = e.moveStartOffY * t;
+          }
+        }
         e.animTick++;
         if (e.animTick >= 10) {
           e.animTick = 0;
@@ -238,6 +250,9 @@
           this.changeScene(C.SCENE.MAZE);
           return;
         }
+        if (st.frameTick % 6 === 0) {
+          this.updateTownNpcs();
+        }
       }
 
       // Step auto-pathfinding
@@ -249,6 +264,92 @@
         (this.autoPath.length > 0 || this.autoTargetEntity)
       ) {
         this.stepAutoPath();
+      }
+    }
+
+    tryStepTownNpc(ent, dir, durationFrames = 18) {
+      const st = this.state;
+      if (!st.map) return false;
+      const d = dir & 7;
+      const nx = ent.tx + C.DIR_DX[d];
+      const ny = ent.ty + C.DIR_DY[d];
+      if (!this.game.mapEngine.isWalkable(nx, ny)) return false;
+      if (st.curMapId === 3 && ny === 0 && nx >= 9 && nx <= 11) return false;
+      ent.dir = d;
+      const oldX = ent.tx;
+      const oldY = ent.ty;
+      this.game.mapEngine.moveEntity(ent, nx, ny, true);
+      ent.moveStartOffX = (oldX - nx) * C.TILE_SIZE;
+      ent.moveStartOffY = (oldY - ny) * C.TILE_SIZE;
+      ent.pixelOffX = ent.moveStartOffX;
+      ent.pixelOffY = ent.moveStartOffY;
+      ent.moveStepTotal = durationFrames;
+      ent.moveStepFrames = durationFrames;
+      return true;
+    }
+
+    // Town NPC AI matching eg.mod 0x00d20 (stats[21] = (interval << 16) | mode)
+    updateTownNpcs() {
+      const st = this.state;
+      const p = st.player;
+      if (!st.map || !p) return;
+      for (let i = 1; i < st.entities.length; i++) {
+        const ent = st.entities[i];
+        if (!ent || !ent.alive || ent.moveStepFrames > 0) continue;
+        const raw = ent.stats[C.STAT.AI_MODE] || 0;
+        const mode = raw & 0xffff;
+        const interval = (raw >>> 16) || 30;
+        if (mode === 0) continue;
+
+        const dist = Math.max(Math.abs(p.tx - ent.tx), Math.abs(p.ty - ent.ty));
+        if (mode === 1) {
+          if (dist > 1) {
+            this.tryStepTownNpc(ent, Math.floor(Math.random() * 4) * 2, 18);
+          }
+          continue;
+        }
+        if (mode === 2) {
+          if (dist <= 1 && this.dirBetween(p.tx, p.ty, ent.tx, ent.ty) === (p.dir & 7)) {
+            const faceDir = this.dirBetween(ent.tx, ent.ty, p.tx, p.ty);
+            if (faceDir >= 0) ent.dir = faceDir;
+            continue;
+          }
+          if (st.curMapId === 2 && ent.ty > 15 && ent.tx >= 9 && ent.tx <= 10) {
+            if (this.tryStepTownNpc(ent, 0, 18)) continue;
+          }
+          if (Math.floor(Math.random() * interval) === 1) {
+            this.tryStepTownNpc(ent, Math.floor(Math.random() * 4) * 2, 18);
+          }
+          continue;
+        }
+        if (mode === 3) {
+          if (dist > 1) {
+            const dToward = this.dirBetween(ent.tx, ent.ty, p.tx, p.ty);
+            if (dToward >= 0 && this.tryStepTownNpc(ent, dToward, 18)) continue;
+            const dH = ent.tx !== p.tx ? (ent.tx < p.tx ? 2 : 6) : -1;
+            const dV = ent.ty !== p.ty ? (ent.ty < p.ty ? 4 : 0) : -1;
+            if (dH >= 0 && this.tryStepTownNpc(ent, dH, 18)) continue;
+            if (dV >= 0 && this.tryStepTownNpc(ent, dV, 18)) continue;
+            this.tryStepTownNpc(ent, Math.floor(Math.random() * 4) * 2, 18);
+          }
+          continue;
+        }
+        if (mode === 4) {
+          // Flee from player (eg.mod 0x00eb8..0x010cc, e.g. 若兰花)
+          let moved = false;
+          if (ent.ty === p.ty) {
+            moved = this.tryStepTownNpc(ent, Math.random() < 0.5 ? 0 : 4, 18);
+          } else if (ent.tx === p.tx) {
+            moved = this.tryStepTownNpc(ent, Math.random() < 0.5 ? 6 : 2, 18);
+          } else if ((Math.floor(Math.random() * 100) & 1) === 0) {
+            moved = this.tryStepTownNpc(ent, ent.ty < p.ty ? 0 : 4, 18);
+          } else {
+            moved = this.tryStepTownNpc(ent, ent.tx > p.tx ? 2 : 6, 18);
+          }
+          if (!moved) {
+            this.tryStepTownNpc(ent, Math.floor(Math.random() * 4) * 2, 18);
+          }
+        }
       }
     }
 
@@ -293,10 +394,23 @@
         } else if (st.scene === C.SCENE.TOWN) {
           if (Math.max(Math.abs(p.tx - target.tx), Math.abs(p.ty - target.ty)) <= 1) {
             const d = this.dirBetween(p.tx, p.ty, target.tx, target.ty);
-            if (d >= 0) p.dir = d;
+            if (d >= 0) {
+              p.dir = d;
+              target.dir = (p.dir + 4) & 7;
+            }
             this.cancelAutoPath();
             const info = st.getDbNpc(target.npcId);
             if (info && info.scriptId > 0) g.vm.start(info.scriptId);
+            return;
+          }
+        }
+        if (!this.autoGoal || this.autoGoal.x !== target.tx || this.autoGoal.y !== target.ty) {
+          const chasePath = g.mapEngine.findPath(p.tx, p.ty, target.tx, target.ty, true);
+          if (chasePath.length > 0) {
+            this.autoPath = chasePath;
+            this.autoGoal = { x: target.tx, y: target.ty };
+          } else {
+            this.cancelAutoPath();
             return;
           }
         }
@@ -566,7 +680,10 @@
             if (Math.max(Math.abs(p.tx - target.tx), Math.abs(p.ty - target.ty)) <= 1) {
               this.cancelAutoPath();
               const d = this.dirBetween(p.tx, p.ty, target.tx, target.ty);
-              if (d >= 0) p.dir = d;
+              if (d >= 0) {
+                p.dir = d;
+                target.dir = (p.dir + 4) & 7;
+              }
               const info = st.getDbNpc(target.npcId);
               if (info && info.scriptId > 0) g.vm.start(info.scriptId);
               return;
@@ -655,6 +772,7 @@
       if (cell >= 101) {
         const npc = st.findEntityByIdx(cell - 100);
         if (npc) {
+          npc.dir = (p.dir + 4) & 7;
           const info = st.getDbNpc(npc.npcId);
           if (info && info.scriptId > 0) {
             this.game.vm.start(info.scriptId);
@@ -815,11 +933,11 @@
       if (!list.length) return;
       if (action === 'up') {
         st.menuCursor = (st.menuCursor - 1 + list.length) % list.length;
-        if (st.menuCursor < st.menuScroll) st.menuScroll = st.menuCursor;
+        this.syncItemMenuScroll(list);
         g.audio.playSfx('select');
       } else if (action === 'down') {
         st.menuCursor = (st.menuCursor + 1) % list.length;
-        if (st.menuCursor >= st.menuScroll + 8) st.menuScroll = st.menuCursor - 7;
+        this.syncItemMenuScroll(list);
         g.audio.playSfx('select');
       } else if (action === 'ok') {
         const entry = list[st.menuCursor];
@@ -869,7 +987,7 @@
             if (ok && prev === C.SCENE.MAZE && item.flags !== 7 && item.flags !== 11) {
               st.scene = C.SCENE.MAZE;
             }
-            if (st.menuCursor >= list.length) st.menuCursor = Math.max(0, list.length - 1);
+            this.syncItemMenuScroll(this.getActiveItemList());
           } else if (act === '丢弃') {
             st.menuSub = null;
             if (item.flags === 1) {
@@ -877,7 +995,7 @@
             } else {
               st.removeItem(item.id, 1);
               st.addToast(`丢弃了 ${item.name}`);
-              if (st.menuCursor >= st.inventory.length) st.menuCursor = Math.max(0, st.inventory.length - 1);
+              this.syncItemMenuScroll(this.getActiveItemList());
             }
           } else if (act === '购买') {
             if (st.player.stats[C.STAT.GOLD] < item.buyPrice) {
@@ -887,7 +1005,7 @@
               st.addItem(item.id, 1);
               st.removeItemFromList(st.shopStock, item.id, 1);
               st.addToast(`购买了 ${item.name}`);
-              if (st.menuCursor >= st.shopStock.length) st.menuCursor = Math.max(0, st.shopStock.length - 1);
+              this.syncItemMenuScroll(this.getActiveItemList());
             }
             st.menuSub = null;
           } else if (act === '卖出') {
@@ -897,23 +1015,40 @@
               st.removeItem(item.id, 1);
               st.player.stats[C.STAT.GOLD] += item.sellPrice;
               st.addToast(`卖出 ${item.name} +${item.sellPrice}G`);
-              if (st.menuCursor >= st.inventory.length) st.menuCursor = Math.max(0, st.inventory.length - 1);
+              this.syncItemMenuScroll(this.getActiveItemList());
             }
             st.menuSub = null;
           } else if (act === '存放') {
             st.removeItem(item.id, 1);
             st.addItemToList(st.storage, item.id, 1);
             st.addToast(`存放了 ${item.name}`);
-            if (st.menuCursor >= st.inventory.length) st.menuCursor = Math.max(0, st.inventory.length - 1);
+            this.syncItemMenuScroll(this.getActiveItemList());
             st.menuSub = null;
           } else if (act === '取出') {
             st.removeItemFromList(st.storage, item.id, 1);
             st.addItem(item.id, 1);
             st.addToast(`取出了 ${item.name}`);
-            if (st.menuCursor >= st.storage.length) st.menuCursor = Math.max(0, st.storage.length - 1);
+            this.syncItemMenuScroll(this.getActiveItemList());
             st.menuSub = null;
           }
         }
+      }
+    }
+
+    syncItemMenuScroll(list, visible = 8) {
+      const st = this.state;
+      if (!list || !list.length) {
+        st.menuCursor = 0;
+        st.menuScroll = 0;
+        return;
+      }
+      st.menuCursor = Math.max(0, Math.min(list.length - 1, st.menuCursor));
+      const maxScroll = Math.max(0, list.length - visible);
+      st.menuScroll = Math.max(0, Math.min(maxScroll, st.menuScroll));
+      if (st.menuCursor < st.menuScroll) {
+        st.menuScroll = st.menuCursor;
+      } else if (st.menuCursor >= st.menuScroll + visible) {
+        st.menuScroll = st.menuCursor - visible + 1;
       }
     }
 

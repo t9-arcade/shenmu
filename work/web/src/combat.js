@@ -76,6 +76,7 @@
         // In town bump -> talk to NPC
         const npc = st.findEntityByIdx(cell - 100);
         if (npc) {
+          npc.dir = (p.dir + 4) & 7;
           const info = st.getDbNpc(npc.npcId);
           if (info && info.scriptId > 0) this.game.vm.start(info.scriptId);
         }

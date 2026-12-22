@@ -395,8 +395,10 @@
           case 0xd5: { // PLAY_EFFECT npc_id, eff_id, duration
             const ent = st.findEntityByNpcId(this.val(args[0]));
             if (ent) {
+              const dur = this.val(args[2]);
               ent.effectId = this.val(args[1]);
-              ent.effectTimer = Math.max(10, this.val(args[2]) * 2);
+              ent.effectTimer = dur >= 1000 ? dur : Math.max(30, dur * 5);
+              ent.effectFrame = 0;
             }
             this.pc++;
             break;

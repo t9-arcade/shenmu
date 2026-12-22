@@ -25,6 +25,10 @@
       this.effectFrame = 0;
       this.pixelOffX = 0;
       this.pixelOffY = 0;
+      this.moveStepFrames = 0;
+      this.moveStepTotal = 0;
+      this.moveStartOffX = 0;
+      this.moveStartOffY = 0;
       this.moveQueue = null; // { dx, dy, remaining, total }
     }
   }
@@ -214,13 +218,52 @@
     }
 
     spawnEntity(npcId, tx, ty) {
+      let sx = tx;
+      let sy = ty;
+      if (npcId === 20 && this.map && this.curMapId === 3) {
+        const w = this.map.w;
+        const h = this.map.h;
+        const isValidFlowerTile = (x, y) => {
+          if (x < 0 || y < 0 || x >= w || y >= h) return false;
+          if (this.map.l2[y * w + x] !== 0) return false;
+          if (y === 0 && x >= 9 && x <= 11) return false; // village return gate
+          if ((x === 9 && y === 1) || (x === 10 && y === 13)) return false; // player arrival tiles
+          return true;
+        };
+        if (!isValidFlowerTile(sx, sy)) {
+          let found = false;
+          for (let tries = 0; tries < 200; tries++) {
+            const rx = Math.floor(Math.random() * w);
+            const ry = Math.floor(Math.random() * h);
+            if (isValidFlowerTile(rx, ry)) {
+              sx = rx;
+              sy = ry;
+              found = true;
+              break;
+            }
+          }
+          if (!found) {
+            for (let y = 0; y < h && !found; y++) {
+              for (let x = 0; x < w; x++) {
+                if (isValidFlowerTile(x, y)) {
+                  sx = x;
+                  sy = y;
+                  found = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
       const info = this.getDbNpc(npcId);
       const idx = this.entities.length;
-      const ent = new Entity(idx, npcId, tx, ty, info ? info.dbsiId : 0, info ? info.name : '');
+      const ent = new Entity(idx, npcId, sx, sy, info ? info.dbsiId : 0, info ? info.name : '');
       ent.alive = true;
+      ent.stats[C.STAT.AI_MODE] = 2; // matches eg.mod 0x17ca8 (InitEntity)
       this.entities.push(ent);
-      if (this.map && tx >= 0 && ty >= 0 && tx < this.map.w && ty < this.map.h) {
-        this.map.l2[ty * this.map.w + tx] = 100 + idx;
+      if (this.map && sx >= 0 && sy >= 0 && sx < this.map.w && sy < this.map.h) {
+        this.map.l2[sy * this.map.w + sx] = 100 + idx;
       }
       return ent;
     }

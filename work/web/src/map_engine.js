@@ -42,8 +42,14 @@
       }
     }
 
-    moveEntity(ent, nx, ny) {
+    moveEntity(ent, nx, ny, keepPixelOffset = false) {
       const map = this.state.map;
+      if (!keepPixelOffset) {
+        ent.pixelOffX = 0;
+        ent.pixelOffY = 0;
+        ent.moveStepFrames = 0;
+        ent.moveStepTotal = 0;
+      }
       if (!map) {
         ent.tx = nx;
         ent.ty = ny;
