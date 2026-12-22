@@ -511,16 +511,19 @@
 
       // Check dead enemies
       this.checkDeadEnemies();
+      if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
 
       // Enemy AI turn
       this.runEnemyTurns();
 
       // Check dead enemies again (from puppet reflect)
       this.checkDeadEnemies();
+      if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
 
       // Buffs & Burn tick
       this.tickBuffs();
       this.checkDeadEnemies();
+      if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
 
       // Hunger & Regen tick (eg.mod:0x0ffb4)
       this.tickHungerAndTiles();
@@ -528,6 +531,8 @@
 
     checkDeadEnemies() {
       const st = this.state;
+      const normalScripts = [];
+      const bossScripts = [];
       for (let i = 1; i < st.entities.length; i++) {
         const e = st.entities[i];
         if (!e.alive) continue;
@@ -544,10 +549,18 @@
           st.addFloatingText(e.tx, e.ty, `+${exp}EXP`, '#8ef0c0');
           const info = st.getDbNpc(e.npcId);
           if (info && info.scriptId > 0) {
-            this.game.vm.start(info.scriptId);
+            if (C.BOSS_NPC_IDS.has(e.npcId)) bossScripts.push(info.scriptId);
+            else normalScripts.push(info.scriptId);
           }
         }
       }
+      const queue = normalScripts.concat(bossScripts);
+      const runNext = () => {
+        if (!queue.length) return;
+        const sid = queue.shift();
+        this.game.vm.start(sid, runNext);
+      };
+      runNext();
     }
 
     gainXp(amount) {
@@ -750,21 +763,26 @@
         if (t0 === C.MTILE.CHEST) {
           st.map.l0[idx] = C.MTILE.FLOOR;
           this.game.audio.playSfx('chest');
-          this.game.vm.start(130);
+          this.game.vm.start(130, () => {
+            if (p.stats[C.STAT.HP] <= 0 && st.scene === C.SCENE.MAZE) {
+              this.game.vm.start(121);
+            }
+          });
         } else if (t0 === C.MTILE.EXIT) {
           if (st.curFloor < st.maxFloors) {
             st.curFloor++;
             this.game.mapEngine.generateMazeFloor();
           } else {
-            // Cleared dungeon!
+            // Cleared dungeon (matches eg.mod:0x101f4..0x1023c)
             if (st.curDungeon === 3) {
               this.game.vm.start(21);
             } else if (st.curDungeon === 0) {
               this.game.vm.start(63);
-            } else if (st.curDungeon === 6) {
-              this.game.vm.start(63);
             } else {
-              this.game.vm.start(63);
+              if (st.curDungeon === 6) {
+                st.packedHiddenTomb = -2;
+              }
+              this.game.scenes.changeScene(C.SCENE.TREASURE);
             }
           }
         }

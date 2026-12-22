@@ -415,24 +415,46 @@
     initTreasureRoom() {
       const st = this.state;
       this.loadOverworldMap(4); // 10x10 treasure map
-      const tiles = C.TREASURE_TILES.slice();
-      // Shuffle 7 tile effects: 0=safe, 1=safe, 2=warp, 3=damage, 4=damage, 5=treasure, 6=exit
-      const effects = [0, 1, 2, 3, 4, 5, 6];
-      for (let i = effects.length - 1; i > 0; i--) {
+      const slots = C.TREASURE_TILES.slice();
+      // Shuffle 7 colored tiles into slots 0..6 (eg.mod 0x0b624..0x0b720):
+      // 0=safe, 1=heal(+20%), 2=light trap(-20%), 3=warp, 4=heavy trap(-50%), 5=slide 1 tile, 6=treasure(max 3)
+      for (let i = slots.length - 1; i > 0; i--) {
         const j = this.randInt(i + 1);
-        [effects[i], effects[j]] = [effects[j], effects[i]];
+        [slots[i], slots[j]] = [slots[j], slots[i]];
       }
       const effectMap = {};
-      for (let i = 0; i < tiles.length; i++) effectMap[tiles[i]] = effects[i];
-      st.treasure = { effectMap, revealed: {} };
+      for (let i = 0; i < slots.length; i++) effectMap[slots[i]] = i;
+
+      if (st.map) {
+        const w = st.map.w;
+        let remainingTreasures = 3;
+        for (let y = 1; y <= 8; y++) {
+          for (let x = 1; x <= 8; x++) {
+            const idx = this.randInt(remainingTreasures > 0 ? 7 : 6);
+            if (idx === 6) remainingTreasures--;
+            st.map.l0[y * w + x] = slots[idx];
+          }
+        }
+        // Entrance tiles are always safe
+        st.map.l0[9 * w + 4] = slots[0];
+        st.map.l0[9 * w + 5] = slots[0];
+      }
+
+      st.treasure = {
+        slots,
+        safeTile: slots[0],
+        effectMap,
+        revealed: {},
+        leftEntrance: false,
+      };
       st.player.tx = 5;
-      st.player.ty = 5;
-      st.player.dir = 4;
+      st.player.ty = 9;
+      st.player.dir = 0;
       if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
         this.game.scenes.syncEntityDirAnim(st.player, 0);
       }
       st.clearNpcs();
-      if (st.map) st.map.l2[5 * st.map.w + 5] = 100;
+      if (st.map) st.map.l2[9 * st.map.w + 5] = 100;
       this.game.vm.start(78);
     }
   }

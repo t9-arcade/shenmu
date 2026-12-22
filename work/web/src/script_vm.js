@@ -583,6 +583,9 @@
       }
 
       if (!this.running && !this.dialog && !this.choice) {
+        if (this.scriptId === 74) {
+          this.state.saveToLocalStorage();
+        }
         const cb = this.onDone;
         this.onDone = null;
         if (cb) cb();
@@ -614,8 +617,7 @@
       const dx = st.hiddenTombX - st.player.tx;
       const dy = st.hiddenTombY - st.player.ty;
       if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
-        // Mark today cleared and signal entry
-        st.packedHiddenTomb = -2;
+        // Signal entry; packedHiddenTomb is marked -2 only after clearing Dungeon 6 (eg.mod 0x10220)
         return 8;
       }
       const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
