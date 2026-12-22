@@ -92,6 +92,7 @@
 
       // Treasure room state
       this.treasure = null;
+      this.savedResume = null;
       this.frameTick = 0;
     }
 
@@ -321,16 +322,27 @@
       return '神墓';
     }
 
+    canSaveNow() {
+      const isWorld = (sc) => sc === C.SCENE.TOWN || sc === C.SCENE.MAZE || sc === C.SCENE.TREASURE;
+      const activeScene = isWorld(this.scene) ? this.scene : this.prevScene;
+      return isWorld(activeScene) && Boolean(this.map);
+    }
+
     // ---- Serialization: localStorage JSON ----
     saveToLocalStorage() {
+      const isWorld = (sc) => sc === C.SCENE.TOWN || sc === C.SCENE.MAZE || sc === C.SCENE.TREASURE;
+      const saveScene = isWorld(this.scene) ? this.scene : this.prevScene;
+      if (!isWorld(saveScene)) {
+        return false;
+      }
       const payload = {
-        v: 1,
+        v: 2,
         stats: Array.from(this.player.stats),
         flags: Array.from(this.flags),
         inventory: this.inventory,
         storage: this.storage,
         skills: this.skills,
-        curSceneState: this.curSceneState,
+        curSceneState: saveScene,
         curMapId: this.curMapId,
         curDungeon: this.curDungeon,
         curFloor: this.curFloor,
@@ -340,7 +352,51 @@
         hiddenTombDate: this.hiddenTombDate,
         staPillBonus: this.staPillBonus,
         strPillBonus: this.strPillBonus,
+        playerPos: { tx: this.player.tx, ty: this.player.ty, dir: this.player.dir },
+        playerBuffs: Array.from(this.player.buffs),
+        taijiHits: this.taijiHits,
+        puppetHits: this.puppetHits,
+        disguiseNpcId: this.disguiseNpcId,
+        turnCounter: this.turnCounter,
+        bgmId: this.bgmId,
       };
+      if (saveScene === C.SCENE.MAZE && this.map && this.map.isMaze) {
+        payload.mazeSnapshot = {
+          w: this.map.w,
+          h: this.map.h,
+          tilesetId: this.map.tilesetId,
+          l0: Array.from(this.map.l0),
+          l1: Array.from(this.map.l1),
+          l2: Array.from(this.map.l2),
+          explored: this.map.explored ? Array.from(this.map.explored) : [],
+          rooms: this.map.rooms || [],
+          entities: this.entities.slice(1).map((e) => ({
+            idx: e.idx,
+            npcId: e.npcId,
+            name: e.name,
+            dbsiId: e.dbsiId,
+            tx: e.tx,
+            ty: e.ty,
+            dir: e.dir,
+            alive: e.alive,
+            stats: Array.from(e.stats),
+            buffs: Array.from(e.buffs),
+          })),
+        };
+      }
+      if (saveScene === C.SCENE.TREASURE && this.map && this.treasure) {
+        payload.treasureSnapshot = {
+          l0: Array.from(this.map.l0),
+          l2: Array.from(this.map.l2),
+          treasure: {
+            slots: Array.isArray(this.treasure.slots) ? this.treasure.slots.slice() : C.TREASURE_TILES.slice(),
+            effectMap: Object.assign({}, this.treasure.effectMap),
+            revealed: Object.assign({}, this.treasure.revealed),
+            safeTile: this.treasure.safeTile,
+            leftEntrance: Boolean(this.treasure.leftEntrance),
+          },
+        };
+      }
       try {
         localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
         return true;
@@ -372,7 +428,7 @@
         this.skills = Array.isArray(p.skills)
           ? p.skills.slice(0, 6).map((x) => ({ xp: x.xp || 0, level: x.level || 0 }))
           : this.skills;
-        this.curSceneState = p.curSceneState || 3;
+        this.curSceneState = typeof p.curSceneState === 'number' ? p.curSceneState : C.SCENE.TOWN;
         this.curMapId = typeof p.curMapId === 'number' ? p.curMapId : 2;
         this.curDungeon = p.curDungeon || 0;
         this.curFloor = p.curFloor || 1;
@@ -382,6 +438,17 @@
         this.hiddenTombDate = p.hiddenTombDate || 0;
         this.staPillBonus = p.staPillBonus || 0;
         this.strPillBonus = p.strPillBonus || 0;
+        this.savedResume = {
+          playerPos: p.playerPos || null,
+          playerBuffs: Array.isArray(p.playerBuffs) ? p.playerBuffs : null,
+          taijiHits: p.taijiHits || 0,
+          puppetHits: p.puppetHits || 0,
+          disguiseNpcId: typeof p.disguiseNpcId === 'number' ? p.disguiseNpcId : -1,
+          turnCounter: p.turnCounter || 0,
+          bgmId: typeof p.bgmId === 'number' ? p.bgmId : -1,
+          mazeSnapshot: p.mazeSnapshot || null,
+          treasureSnapshot: p.treasureSnapshot || null,
+        };
         this.recalcStats();
         return true;
       } catch (e) {
@@ -449,8 +516,8 @@
       if (this.curSceneState !== 3 && this.curSceneState !== 4) {
         this.curSceneState = 3;
       }
+      this.savedResume = null;
       this.recalcStats();
-      this.saveToLocalStorage();
       return true;
     }
 
@@ -488,8 +555,15 @@
         dv.setInt32(off + 4, this.skills[i].level || 0, true);
         off += 8;
       }
-      dv.setInt32(off, this.curSceneState || 3, true);
-      dv.setInt32(off + 4, this.curMapId || 2, true);
+      // Matches eg.mod:0x0897c: saving in hidden tomb (dungeon 6) exports as 村外 (scene 3, map 3)
+      const exportScene = (this.curSceneState === C.SCENE.MAZE && this.curDungeon === 6)
+        ? 3
+        : (this.curSceneState || 3);
+      const exportMapId = (this.curSceneState === C.SCENE.MAZE && this.curDungeon === 6)
+        ? 3
+        : (this.curMapId || 2);
+      dv.setInt32(off, exportScene, true);
+      dv.setInt32(off + 4, exportMapId, true);
       dv.setInt32(off + 8, this.curDungeon || 0, true);
       dv.setInt32(off + 12, this.curFloor || 1, true);
       dv.setInt32(off + 16, this.packedHiddenTomb || 0, true);

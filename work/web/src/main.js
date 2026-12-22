@@ -83,11 +83,12 @@
       }
       const buffsText = pBuffs.join('  ');
       const showBuffs = showHud && buffsText.length > 0;
+      const isAiming = Boolean(this.scenes && this.scenes.aimMode && st.scene === C.SCENE.MAZE);
       const hint = st.scene === C.SCENE.MAZE
-        ? 'Enter攻击  1-6技能  Tab地图  Esc菜单'
+        ? (isAiming ? '方向键转向  Enter挥砍  1-6技能  Esc取消' : 'Enter瞄准  1-6技能  Tab地图  Esc菜单')
         : '方向键/点击寻路  Enter对话  Esc菜单';
 
-      const key = `${showHud ? 1 : 0}|${showBottom ? 1 : 0}|${showBuffs ? 1 : 0}|${hp}/${maxHp}|${hunger}|${lv}|${gold}|${area}|${buffsText}|${hint}`;
+      const key = `${showHud ? 1 : 0}|${showBottom ? 1 : 0}|${showBuffs ? 1 : 0}|${isAiming ? 1 : 0}|${hp}/${maxHp}|${hunger}|${lv}|${gold}|${area}|${buffsText}|${hint}`;
       if (key === this.lastHudKey) return;
       this.lastHudKey = key;
 
@@ -707,7 +708,7 @@
         const buf = await res.arrayBuffer();
         this.state.importBinarySave(buf);
         this.state.addToast(`已载入示例存档: LV.${this.state.player.stats[C.STAT.LEVEL]}`);
-        this.scenes.changeScene(C.SCENE.TOWN, false);
+        this.scenes.resumeLoadedGame();
       } catch (e) {
         alert('载入示例存档失败: ' + e.message);
       }
@@ -941,8 +942,12 @@
       const saveBtn = document.getElementById('btnSave');
       if (saveBtn) {
         saveBtn.addEventListener('click', () => {
-          if (this.state.saveToLocalStorage()) {
-            this.state.addToast('已保存至浏览器');
+          if (!this.state.canSaveNow()) {
+            this.state.addToast('当前画面无法保存');
+          } else if (this.state.saveToLocalStorage()) {
+            this.state.addToast(`游戏已保存 (${this.state.getCurrentAreaName()})`);
+          } else {
+            this.state.addToast('保存失败');
           }
         });
       }
@@ -971,7 +976,7 @@
             const buf = await file.arrayBuffer();
             this.state.importBinarySave(buf);
             this.state.addToast(`导入成功: LV.${this.state.player.stats[C.STAT.LEVEL]}`);
-            this.scenes.changeScene(C.SCENE.TOWN, false);
+            this.scenes.resumeLoadedGame();
           } catch (err) {
             alert('导入存档失败: ' + err.message);
           } finally {

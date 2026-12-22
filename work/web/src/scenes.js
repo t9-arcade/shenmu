@@ -24,6 +24,10 @@
       this.autoTargetEntity = null;
       this.autoStepTimer = 0;
 
+      // Maze aiming mode (State 4 in eg.mod)
+      this.aimMode = false;
+      this.aimDir = 4;
+
       // Secret key sequence for unlocking sample save button
       this.unlockSeq = [];
     }
@@ -71,6 +75,7 @@
       const st = this.state;
       const g = this.game;
       this.cancelAutoPath();
+      this.aimMode = false;
       this.hoverTile = null;
 
       // Menu scenes overlay the active world scene
@@ -139,6 +144,177 @@
         st.bgImageId = -1;
         g.mapEngine.initTreasureRoom();
       }
+    }
+
+    resumeLoadedGame() {
+      const st = this.state;
+      const g = this.game;
+      this.cancelAutoPath();
+      this.aimMode = false;
+      this.hoverTile = null;
+      st.menuSub = null;
+      st.showMinimap = false;
+      st.bgImageId = -1;
+
+      const resume = st.savedResume;
+      st.savedResume = null;
+
+      if (st.flags[0] === -1) {
+        this.changeScene(C.SCENE.CUTSCENE);
+        g.vm.start(62);
+        return;
+      }
+
+      const restorePlayerBuffs = () => {
+        if (!resume) return;
+        if (Array.isArray(resume.playerBuffs)) {
+          for (let i = 0; i < Math.min(st.player.buffs.length, resume.playerBuffs.length); i++) {
+            st.player.buffs[i] = resume.playerBuffs[i] || 0;
+          }
+        }
+        st.taijiHits = resume.taijiHits || 0;
+        st.puppetHits = resume.puppetHits || 0;
+        st.disguiseNpcId = typeof resume.disguiseNpcId === 'number' ? resume.disguiseNpcId : -1;
+        st.turnCounter = resume.turnCounter || 0;
+      };
+
+      if (st.curSceneState === C.SCENE.MAZE) {
+        if (resume && resume.mazeSnapshot) {
+          const snap = resume.mazeSnapshot;
+          st.scene = C.SCENE.MAZE;
+          st.curSceneState = C.SCENE.MAZE;
+          st.map = {
+            w: snap.w,
+            h: snap.h,
+            l0: new Uint8Array(snap.l0),
+            l1: new Uint8Array(snap.l1),
+            l2: new Uint8Array(snap.l2),
+            tilesetId: snap.tilesetId,
+            isMaze: true,
+            explored: snap.explored && snap.explored.length ? new Uint8Array(snap.explored) : new Uint8Array(snap.w * snap.h),
+            rooms: Array.isArray(snap.rooms) ? snap.rooms : [],
+          };
+          st.entities = [st.player];
+          if (resume.playerPos) {
+            st.player.tx = resume.playerPos.tx;
+            st.player.ty = resume.playerPos.ty;
+            st.player.dir = resume.playerPos.dir & 7;
+          }
+          restorePlayerBuffs();
+          this.syncEntityDirAnim(st.player, 0);
+          if (Array.isArray(snap.entities)) {
+            for (const ed of snap.entities) {
+              const ent = new global.Entity(ed.idx, ed.npcId, ed.tx, ed.ty, ed.dbsiId, ed.name);
+              ent.dir = ed.dir & 7;
+              ent.alive = Boolean(ed.alive);
+              if (Array.isArray(ed.stats)) {
+                for (let i = 0; i < Math.min(26, ed.stats.length); i++) ent.stats[i] = ed.stats[i];
+              }
+              if (Array.isArray(ed.buffs)) {
+                for (let i = 0; i < Math.min(11, ed.buffs.length); i++) ent.buffs[i] = ed.buffs[i];
+              }
+              st.entities[ed.idx] = ent;
+              this.syncEntityDirAnim(ent, 0);
+            }
+          }
+          // Ensure dense array if any index gap
+          for (let i = 1; i < st.entities.length; i++) {
+            if (!st.entities[i]) {
+              const dead = new global.Entity(i, 0, -1, -1, 0, '');
+              dead.alive = false;
+              st.entities[i] = dead;
+            }
+          }
+          g.audio.play(resume.bgmId >= 0 ? resume.bgmId : (st.curDungeon === 6 ? 1 : 3), true);
+        } else {
+          this.changeScene(C.SCENE.MAZE);
+        }
+        return;
+      }
+
+      if (st.curSceneState === C.SCENE.TREASURE) {
+        if (resume && resume.treasureSnapshot) {
+          const ts = resume.treasureSnapshot;
+          g.mapEngine.loadOverworldMap(4);
+          st.scene = C.SCENE.TREASURE;
+          st.curSceneState = C.SCENE.TREASURE;
+          if (st.map) {
+            st.map.l0 = new Uint8Array(ts.l0);
+            st.map.l2 = new Uint8Array(ts.l2);
+          }
+          st.treasure = {
+            slots: Array.isArray(ts.treasure.slots) ? ts.treasure.slots.slice() : C.TREASURE_TILES.slice(),
+            effectMap: Object.assign({}, ts.treasure.effectMap),
+            revealed: Object.assign({}, ts.treasure.revealed),
+            safeTile: ts.treasure.safeTile,
+            leftEntrance: Boolean(ts.treasure.leftEntrance),
+          };
+          st.clearNpcs();
+          if (resume.playerPos) {
+            st.player.tx = resume.playerPos.tx;
+            st.player.ty = resume.playerPos.ty;
+            st.player.dir = resume.playerPos.dir & 7;
+          }
+          if (st.map && st.player.tx >= 0 && st.player.ty >= 0 && st.player.tx < st.map.w && st.player.ty < st.map.h) {
+            st.map.l2[st.player.ty * st.map.w + st.player.tx] = 100;
+          }
+          restorePlayerBuffs();
+          this.syncEntityDirAnim(st.player, 0);
+          g.audio.play(3, true);
+        } else {
+          this.changeScene(C.SCENE.TOWN, true);
+          g.vm.start(63);
+        }
+        return;
+      }
+
+      // Default: Town (Map 2 无名村 -> Script 67, Map 3 村外 -> Script 63; matches eg.mod:0x07ab0)
+      const targetMapId = st.curMapId;
+      const savedHp = st.player.stats[C.STAT.HP];
+      const savedHunger = st.player.stats[C.STAT.HUNGER];
+      st.scene = C.SCENE.TOWN;
+      st.curSceneState = C.SCENE.TOWN;
+      g.audio.play(2, true);
+      const sid = targetMapId === 3 ? 63 : 67;
+      g.vm.start(sid, () => {
+        if (resume && resume.playerPos && st.scene === C.SCENE.TOWN && st.map && st.curMapId === targetMapId) {
+          const { tx, ty, dir } = resume.playerPos;
+          const inBounds = tx >= 0 && ty >= 0 && tx < st.map.w && ty < st.map.h;
+          const cell = inBounds ? st.map.l2[ty * st.map.w + tx] : -1;
+          const forcedEdge = (st.curMapId === 2 && ty === 19) || (st.curMapId === 3 && ty === 0 && tx >= 9 && tx <= 11);
+          if (inBounds && (cell === 0 || cell === 100) && !forcedEdge) {
+            g.mapEngine.moveEntity(st.player, tx, ty);
+            st.player.dir = dir & 7;
+            this.syncEntityDirAnim(st.player, 0);
+          }
+        }
+        restorePlayerBuffs();
+        if (resume && savedHp > 0) {
+          st.player.stats[C.STAT.HP] = Math.min(st.player.stats[C.STAT.MAX_HP], Math.max(1, savedHp));
+          st.player.stats[C.STAT.HUNGER] = Math.max(0, Math.min(100, savedHunger));
+        } else {
+          st.player.stats[C.STAT.HP] = st.player.stats[C.STAT.MAX_HP];
+          st.player.stats[C.STAT.HUNGER] = 100;
+        }
+      });
+    }
+
+    rotateAimToward(cardinalAction) {
+      const targets = { up: 0, right: 2, down: 4, left: 6 };
+      if (!(cardinalAction in targets)) return;
+      const target = targets[cardinalAction];
+      let cur = this.aimDir & 7;
+      if (cur === target) {
+        cur = target;
+      } else if (cur === ((target + 4) & 7)) {
+        cur = target;
+      } else {
+        const cw = (target - cur + 8) & 7;
+        cur = cw < 4 ? (cur + 1) & 7 : (cur + 7) & 7;
+      }
+      this.aimDir = cur;
+      this.state.player.dir = cur;
+      this.syncEntityDirAnim(this.state.player, 0);
     }
 
     closeMenu() {
@@ -257,6 +433,10 @@
       }
 
       this.game.vm.update();
+
+      if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) {
+        this.aimMode = false;
+      }
 
       if (this.game.vm.isBusy()) {
         this.cancelAutoPath();
@@ -451,9 +631,9 @@
           return;
         }
         if (st.scene === C.SCENE.MAZE) {
-          if (g.combat.inAttackRange(p, target) || Math.max(Math.abs(p.tx - target.tx), Math.abs(p.ty - target.ty)) <= 1) {
-            const d = this.dirBetween(p.tx, p.ty, target.tx, target.ty);
-            if (d >= 0) p.dir = d;
+          const rayDir = g.combat.checkAttackRay(p, target);
+          if (rayDir >= 0) {
+            p.dir = rayDir;
             this.cancelAutoPath();
             g.combat.playerNormalAttack();
             return;
@@ -577,6 +757,42 @@
       }
 
       if (st.scene === C.SCENE.TOWN || st.scene === C.SCENE.MAZE || st.scene === C.SCENE.TREASURE) {
+        const dirMap = { up: 0, ne: 1, right: 2, se: 3, down: 4, sw: 5, left: 6, nw: 7 };
+        if (st.scene === C.SCENE.MAZE && this.aimMode && !st.showMinimap) {
+          if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+            this.rotateAimToward(action);
+            g.audio.playSfx('select');
+            return;
+          }
+          if (action === 'ne' || action === 'se' || action === 'sw' || action === 'nw') {
+            this.aimDir = dirMap[action];
+            st.player.dir = this.aimDir;
+            this.syncEntityDirAnim(st.player, 0);
+            g.audio.playSfx('select');
+            return;
+          }
+          if (action === 'ok') {
+            st.player.dir = this.aimDir;
+            this.aimMode = false;
+            g.combat.playerNormalAttack();
+            return;
+          }
+          if (action === 'cancel') {
+            this.aimMode = false;
+            g.audio.playSfx('select');
+            return;
+          }
+          if (action.startsWith('skill')) {
+            st.player.dir = this.aimDir;
+            this.aimMode = false;
+            const sid = parseInt(action.slice(5), 10) - 1;
+            g.combat.useSkill(sid);
+            return;
+          }
+          if (action === 'map') {
+            this.aimMode = false;
+          }
+        }
         if (action === 'map') {
           st.showMinimap = !st.showMinimap;
           g.audio.playSfx('select');
@@ -595,7 +811,6 @@
           g.audio.playSfx('select');
           return;
         }
-        const dirMap = { up: 0, ne: 1, right: 2, se: 3, down: 4, sw: 5, left: 6, nw: 7 };
         if (action in dirMap) {
           if (st.scene === C.SCENE.TREASURE) {
             this.moveInTreasure(dirMap[action]);
@@ -606,7 +821,9 @@
         }
         if (action === 'ok') {
           if (st.scene === C.SCENE.MAZE) {
-            g.combat.playerNormalAttack();
+            this.aimMode = true;
+            this.aimDir = st.player.dir & 7;
+            g.audio.playSfx('select');
           } else if (st.scene === C.SCENE.TOWN) {
             this.interactNpcInFront();
           }
@@ -723,6 +940,7 @@
         (st.scene === C.SCENE.TOWN || st.scene === C.SCENE.MAZE || st.scene === C.SCENE.TREASURE) &&
         st.map
       ) {
+        if (this.aimMode) this.aimMode = false;
         const tx = Math.floor((cx + g.renderer.camX) / C.TILE_SIZE);
         const ty = Math.floor((cy + g.renderer.camY) / C.TILE_SIZE);
         if (tx < 0 || ty < 0 || tx >= st.map.w || ty >= st.map.h) return;
@@ -738,10 +956,10 @@
           const target = st.findEntityByIdx(cell - 100);
           if (!target) return;
           if (st.scene === C.SCENE.MAZE) {
-            if (g.combat.inAttackRange(p, target) || Math.max(Math.abs(p.tx - target.tx), Math.abs(p.ty - target.ty)) <= 1) {
+            const rayDir = g.combat.checkAttackRay(p, target);
+            if (rayDir >= 0) {
               this.cancelAutoPath();
-              const d = this.dirBetween(p.tx, p.ty, target.tx, target.ty);
-              if (d >= 0) p.dir = d;
+              p.dir = rayDir;
               g.combat.playerNormalAttack();
               return;
             }
@@ -814,7 +1032,7 @@
         g.audio.playSfx('select');
         if (picked === '继续游戏') {
           if (st.loadFromLocalStorage()) {
-            this.changeScene(C.SCENE.TOWN, false);
+            this.resumeLoadedGame();
           }
         } else if (picked === '新 游 戏') {
           if (st.hasSave()) {
@@ -891,14 +1109,14 @@
           st.addToast('安全地板');
         } else if (eff === 1) {
           const maxHp = p.stats[C.STAT.MAX_HP];
-          const heal = Math.max(1, Math.trunc(maxHp / 5));
+          const heal = Math.max(1, Math.trunc(maxHp / 10));
           const gained = Math.min(heal, maxHp - p.stats[C.STAT.HP]);
           p.stats[C.STAT.HP] = Math.min(maxHp, p.stats[C.STAT.HP] + heal);
           st.map.l0[cellIdx] = tr.safeTile;
           st.addFloatingText(p.tx, p.ty, '+' + gained, '#8ef0c0');
           st.addToast('回血地板！生命恢复');
         } else if (eff === 2) {
-          const dmg = Math.max(5, Math.trunc(p.stats[C.STAT.MAX_HP] / 5));
+          const dmg = Math.max(5, Math.trunc(p.stats[C.STAT.MAX_HP] / 10));
           p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - dmg);
           st.map.l0[cellIdx] = tr.safeTile;
           st.addFloatingText(p.tx, p.ty, '-' + dmg, '#ff4d4d');
@@ -1034,8 +1252,13 @@
             st.showVPad = !st.showVPad;
             g.syncVPadVisibility();
           } else if (st.menuCursor === 2) {
-            st.saveToLocalStorage();
-            st.addToast('游戏已保存');
+            if (!st.canSaveNow()) {
+              st.addToast('当前画面无法保存');
+            } else if (st.saveToLocalStorage()) {
+              st.addToast(`游戏已保存 (${st.getCurrentAreaName()})`);
+            } else {
+              st.addToast('保存失败');
+            }
           } else if (st.menuCursor === 3) {
             g.vm.start(138);
           } else if (st.menuCursor === 4) {
@@ -1272,12 +1495,16 @@
       if (st.bgImageId < 0 && st.map) {
         const showHover = !this.game.vm.isBusy() && !st.showMinimap &&
           (st.scene === C.SCENE.TOWN || st.scene === C.SCENE.MAZE || st.scene === C.SCENE.TREASURE);
+        const aimState = this.aimMode && st.scene === C.SCENE.MAZE && !this.game.vm.isBusy() && !st.showMinimap
+          ? { dir: this.aimDir, tiles: this.game.combat.getAttackPreviewTiles(this.aimDir) }
+          : null;
         r.drawWorldOverlays(
           st,
           showHover ? this.hoverTile : null,
           this.autoPath,
           this.autoGoal,
-          this.autoTargetEntity
+          this.autoTargetEntity,
+          aimState
         );
       }
 

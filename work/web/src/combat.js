@@ -20,18 +20,34 @@
       return 10;
     }
 
-    // Check if target is within attacker's weapon range/direction (eg.mod:0x173d4)
-    inAttackRange(attacker, target) {
-      const mask = attacker.stats[C.STAT.RANGE_MASK] || 0;
-      const maxDist = (mask & 16) ? 2 : 1;
+    isWallCell(x, y) {
+      const st = this.state;
+      if (!st.map || x < 0 || y < 0 || x >= st.map.w || y >= st.map.h) return true;
+      const c = st.map.l2[y * st.map.w + x];
+      return c >= 1 && c <= 99;
+    }
+
+    // Check 1-tile step/attack corner clearance (eg.mod:0x13de8)
+    canStepFromTo(ax, ay, tx, ty) {
+      const st = this.state;
+      if (!st.map || tx < 0 || ty < 0 || tx >= st.map.w || ty >= st.map.h) return false;
+      const dest = st.map.l2[ty * st.map.w + tx];
+      if (dest >= 1 && dest <= 99) return false;
+      if (Math.abs(ax - tx) === 1 && this.isWallCell(tx, ay)) return false;
+      if (Math.abs(ay - ty) === 1 && this.isWallCell(ax, ty)) return false;
+      return true;
+    }
+
+    // Return ray direction 0..7 if target is reachable with wall/corner LOS, else -1 (eg.mod:0x17448)
+    checkAttackRay(attacker, target, maskOverride = null) {
+      const st = this.state;
+      if (!st.map) return -1;
+      const mask = maskOverride !== null ? maskOverride : (attacker.stats[C.STAT.RANGE_MASK] || 0);
       const dx = target.tx - attacker.tx;
       const dy = target.ty - attacker.ty;
       const adx = Math.abs(dx);
       const ady = Math.abs(dy);
-      if (adx === 0 && ady === 0) return false;
-      if (Math.max(adx, ady) > maxDist) return false;
-      // Must be aligned on orthogonal or diagonal ray
-      if (dx !== 0 && dy !== 0 && adx !== ady) return false;
+      if (adx === 0 && ady === 0) return -1;
       const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
       const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
       let targetDir = -1;
@@ -41,13 +57,107 @@
           break;
         }
       }
-      if (targetDir === -1) return false;
-      if (targetDir === (attacker.dir & 7)) return true;
+      if (targetDir === -1) return -1;
+
+      // Branch 1: Thrown items (RANGE_MASK & 1), up to 5 tiles along 8-dir ray
+      if (mask & 1) {
+        if (dx !== 0 && dy !== 0 && adx !== ady) return -1;
+        const dist = Math.max(adx, ady);
+        if (dist > 5) return -1;
+        let pierce = (mask & 16) ? 1 : 0;
+        for (let s = 1; s <= dist; s++) {
+          const cx = attacker.tx + sx * s;
+          const cy = attacker.ty + sy * s;
+          if (cx < 0 || cy < 0 || cx >= st.map.w || cy >= st.map.h) return -1;
+          const cell = st.map.l2[cy * st.map.w + cx];
+          if (cell >= 1 && cell <= 99) return -1;
+          if (cell === 100 + target.idx) return targetDir;
+          if (cell >= 100) {
+            if (pierce > 0) pierce--;
+            else return -1;
+          }
+        }
+        return -1;
+      }
+
+      // Branch 2: Melee distance 1 (blocks diagonal across wall corners)
+      if (adx <= 1 && ady <= 1) {
+        if (this.canStepFromTo(attacker.tx, attacker.ty, target.tx, target.ty)) {
+          return targetDir;
+        }
+      }
+
+      // Branch 3: Melee distance 2 (RANGE_MASK & 16), blocks if middle tile is a wall
+      if (!(mask & 16)) return -1;
+      if (dx !== 0 && dy !== 0 && adx !== ady) return -1;
+      if (Math.max(adx, ady) > 2) return -1;
+      if (this.isWallCell(attacker.tx + sx, attacker.ty + sy)) return -1;
+      return targetDir;
+    }
+
+    // Check if target is within attacker's weapon range/direction (eg.mod:0x173d4)
+    inAttackRange(attacker, target, dirOverride = null, maskOverride = null) {
+      const targetDir = this.checkAttackRay(attacker, target, maskOverride);
+      if (targetDir < 0) return false;
+      const dir = (dirOverride !== null ? dirOverride : attacker.dir) & 7;
+      const mask = maskOverride !== null ? maskOverride : (attacker.stats[C.STAT.RANGE_MASK] || 0);
+      if (targetDir === dir) return true;
       if (mask & 8) {
-        const diff = Math.abs(targetDir - (attacker.dir & 7));
+        const diff = Math.abs(targetDir - dir);
         if (diff === 1 || diff === 7) return true;
       }
       return false;
+    }
+
+    getAttackPreviewTiles(dir, maskOverride = null) {
+      const st = this.state;
+      if (!st.map) return [];
+      const p = st.player;
+      const mask = maskOverride !== null ? maskOverride : (p.stats[C.STAT.RANGE_MASK] || 0);
+      const baseDir = dir & 7;
+      const dirs = [baseDir];
+      if ((mask & 8) && !(mask & 1)) {
+        dirs.push((baseDir + 7) & 7, (baseDir + 1) & 7);
+      }
+      const seen = new Set();
+      const out = [];
+      const pushTile = (tx, ty) => {
+        if (tx < 0 || ty < 0 || tx >= st.map.w || ty >= st.map.h) return;
+        const key = `${tx},${ty}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const cell = st.map.l2[ty * st.map.w + tx];
+        out.push({ tx, ty, hasEnemy: cell >= 101 });
+      };
+
+      for (const d of dirs) {
+        const sx = C.DIR_DX[d];
+        const sy = C.DIR_DY[d];
+        if (mask & 1) {
+          for (let s = 1; s <= 5; s++) {
+            const tx = p.tx + sx * s;
+            const ty = p.ty + sy * s;
+            if (this.isWallCell(tx, ty)) break;
+            pushTile(tx, ty);
+            if (st.map.l2[ty * st.map.w + tx] >= 101) break;
+          }
+        } else {
+          const x1 = p.tx + sx;
+          const y1 = p.ty + sy;
+          const midWall = this.isWallCell(x1, y1);
+          if (this.canStepFromTo(p.tx, p.ty, x1, y1) || ((mask & 16) && !midWall)) {
+            pushTile(x1, y1);
+          }
+          if ((mask & 16) && !midWall) {
+            const x2 = p.tx + sx * 2;
+            const y2 = p.ty + sy * 2;
+            if (x2 >= 0 && y2 >= 0 && x2 < st.map.w && y2 < st.map.h && !this.isWallCell(x2, y2)) {
+              pushTile(x2, y2);
+            }
+          }
+        }
+      }
+      return out;
     }
 
     breakDisguise() {
@@ -191,6 +301,7 @@
       this.breakDisguise();
       const mult = this.getHungerMult();
 
+      let hitCount = 0;
       if (skillId === 0) {
         // 凌波微步: teleport to random walkable floor tile
         for (let tries = 0; tries < 200; tries++) {
@@ -203,18 +314,25 @@
         }
         st.addFloatingText(p.tx, p.ty, '瞬移!', '#70e1f5');
       } else {
+        if (skillId !== 3 && this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+          p.walkAnimFrames = 0;
+          this.game.scenes.syncEntityDirAnim(p, 8);
+        }
         for (let i = 1; i < st.entities.length; i++) {
           const e = st.entities[i];
           if (!e.alive) continue;
           if (skillId === 3) {
             // 玄奘经: AoE Chebyshev <= 2 sleep
             if (Math.abs(p.tx - e.tx) <= 2 && Math.abs(p.ty - e.ty) <= 2) {
+              hitCount++;
+              e.buffs[C.BUFF.SLEEP] = 0;
               if (this.rand(100) < 80) {
                 e.buffs[C.BUFF.SLEEP] = lv + 1;
                 st.addFloatingText(e.tx, e.ty, '昏睡!', '#a0c4ff');
               }
             }
-          } else if (this.inAttackRange(p, e)) {
+          } else if (this.inAttackRange(p, e, null, 0)) {
+            hitCount++;
             e.buffs[C.BUFF.SLEEP] = 0;
             if (skillId === 1) {
               // 拈花指
@@ -257,21 +375,28 @@
             }
           }
         }
-        this.game.audio.playSfx('hit');
-      }
-
-      // Skill XP & Level Up (eg.mod:0x16bc4)
-      if (sk.level < 5) {
-        sk.xp++;
-        if (sk.xp >= 10 + sk.level * 5) {
-          sk.level++;
-          sk.xp = 0;
-          const info = st.getDbSkill(skillId);
-          st.addToast(`${info ? info.name : '技能'} 提升至等级${sk.level}!`);
+        if (hitCount === 0) {
+          st.addFloatingText(p.tx + C.DIR_DX[p.dir & 7], p.ty + C.DIR_DY[p.dir & 7], '空', '#bbb');
+        } else {
+          this.game.audio.playSfx('hit');
         }
       }
 
-      this.endPlayerTurn(cost);
+      // Skill XP & Level Up (eg.mod:0x16bc4) — only on cast of 凌波微步 or when hitting target
+      if (skillId === 0 || hitCount > 0) {
+        if (sk.level < 5) {
+          sk.xp++;
+          if (sk.xp >= 10 + sk.level * 5) {
+            sk.level++;
+            sk.xp = 0;
+            const info = st.getDbSkill(skillId);
+            st.addToast(`${info ? info.name : '技能'} 提升至等级${sk.level}!`);
+          }
+        }
+        this.endPlayerTurn(cost);
+      } else {
+        this.endPlayerTurn(0);
+      }
       return true;
     }
 
@@ -427,8 +552,9 @@
           target.buffs[C.BUFF.BURN] = 3;
           st.addFloatingText(target.tx, target.ty, '灼烧!', '#ff922b');
         } else if (itemId === 15) {
-          const pct = 10 + this.rand(991);
-          const dmg = Math.max(1, Math.trunc((p.stats[C.STAT.ATK] * pct) / 100));
+          const roll = 1 + this.rand(5);
+          const eAtk = Math.max(1, target.stats[C.STAT.ATK]);
+          const dmg = roll < 4 ? Math.max(1, Math.trunc(eAtk / roll)) : Math.max(1, eAtk * (roll - 2));
           this.dealDamageToEnemy(target, dmg);
         } else if (itemId === 18) {
           const dmg = 10 + (target.buffs[C.BUFF.BURN] > 0 ? 25 : 0);
@@ -678,12 +804,7 @@
     }
 
     canEnemyAttack(e, p) {
-      const dx = Math.abs(p.tx - e.tx);
-      const dy = Math.abs(p.ty - e.ty);
-      if (dx === 0 && dy === 0) return false;
-      const isBoss = (e.stats[C.STAT.RANGE_MASK] || 0) >= 16;
-      const maxD = isBoss ? 2 : 1;
-      return Math.max(dx, dy) <= maxD;
+      return this.checkAttackRay(e, p) >= 0;
     }
 
     tickBuffs() {

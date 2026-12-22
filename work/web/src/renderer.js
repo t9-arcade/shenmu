@@ -240,7 +240,7 @@
     }
 
     // Draws crisp HiDPI world overlays (hover tile, auto-path, enemy HP bars, badges, floating texts)
-    drawWorldOverlays(state, hoverTile, autoPath, autoGoal, autoTargetEntity) {
+    drawWorldOverlays(state, hoverTile, autoPath, autoGoal, autoTargetEntity, aimState) {
       const map = state.map;
       if (!map) return;
       const ctx = this.ctx;
@@ -266,6 +266,52 @@
         ctx.strokeStyle = autoTargetEntity ? 'rgba(255, 110, 110, 0.85)' : 'rgba(112, 225, 245, 0.85)';
         ctx.lineWidth = 1;
         ctx.strokeRect(rx + 1, ry + 1, C.TILE_SIZE - 2, C.TILE_SIZE - 2);
+        ctx.restore();
+      }
+
+      // Maze aiming mode (State 4) attack preview tiles & pulsing directional arrow
+      if (aimState && aimState.tiles) {
+        ctx.save();
+        for (const t of aimState.tiles) {
+          const tx = t.tx * C.TILE_SIZE + ox;
+          const ty = t.ty * C.TILE_SIZE + oy;
+          if (t.hasEnemy) {
+            ctx.fillStyle = 'rgba(255, 88, 88, 0.35)';
+            ctx.strokeStyle = '#ff6b6b';
+          } else {
+            ctx.fillStyle = 'rgba(255, 224, 102, 0.24)';
+            ctx.strokeStyle = '#ffe066';
+          }
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(tx + 1, ty + 1, C.TILE_SIZE - 2, C.TILE_SIZE - 2);
+          ctx.strokeRect(tx + 1, ty + 1, C.TILE_SIZE - 2, C.TILE_SIZE - 2);
+        }
+        const p = state.player;
+        const d = aimState.dir & 7;
+        const vx = C.DIR_DX[d];
+        const vy = C.DIR_DY[d];
+        const len = Math.hypot(vx, vy) || 1;
+        const ux = vx / len;
+        const uy = vy / len;
+        const pulse = Math.sin(state.frameTick * 0.22) * 1.8;
+        const px = p.tx * C.TILE_SIZE + 8 + Math.round(p.pixelOffX) + ox;
+        const py = p.ty * C.TILE_SIZE + 8 + Math.round(p.pixelOffY) + oy;
+        const tipX = px + ux * (14 + pulse);
+        const tipY = py + uy * (14 + pulse);
+        const baseX = px + ux * (9 + pulse);
+        const baseY = py + uy * (9 + pulse);
+        const perpX = -uy * 3.5;
+        const perpY = ux * 3.5;
+        ctx.fillStyle = '#ffe066';
+        ctx.strokeStyle = '#24180b';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(baseX + perpX, baseY + perpY);
+        ctx.lineTo(baseX - perpX, baseY - perpY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
 
