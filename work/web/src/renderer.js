@@ -341,80 +341,13 @@
     }
 
     drawMazeHud(state) {
-      const ctx = this.ctx;
-      const p = state.player;
-      const hp = Math.max(0, p.stats[C.STAT.HP]);
-      const maxHp = Math.max(1, p.stats[C.STAT.MAX_HP]);
-      const hunger = Math.max(0, Math.min(100, p.stats[C.STAT.HUNGER]));
-      const lv = p.stats[C.STAT.LEVEL];
-
-      ctx.fillStyle = 'rgba(12, 10, 18, 0.78)';
-      ctx.fillRect(0, 0, C.SCREEN_W, 30);
-      ctx.strokeStyle = 'rgba(212, 175, 95, 0.45)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, 30.5);
-      ctx.lineTo(C.SCREEN_W, 30.5);
-      ctx.stroke();
-
-      // HP bar
-      ctx.fillStyle = '#3a1a1a';
-      ctx.fillRect(6, 5, 76, 8);
-      ctx.fillStyle = '#e04848';
-      ctx.fillRect(6, 5, Math.round((hp / maxHp) * 76), 8);
-      ctx.font = 'bold 9px monospace';
-      ctx.fillStyle = '#fff';
-      ctx.fillText(`HP ${hp}/${maxHp}`, 9, 12);
-
-      // Hunger bar
-      ctx.fillStyle = '#382a10';
-      ctx.fillRect(6, 16, 76, 8);
-      ctx.fillStyle = hunger < 40 ? '#e67e22' : '#f1c40f';
-      ctx.fillRect(6, 16, Math.round((hunger / 100) * 76), 8);
-      ctx.fillStyle = '#111';
-      ctx.fillText(`饱 ${hunger}%`, 9, 23);
-
-      // Area / Floor & Level
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#f3d88b';
-      ctx.font = 'bold 10px "Microsoft YaHei", SimSun, sans-serif';
-      ctx.fillText(state.getCurrentAreaName(), C.SCREEN_W - 6, 12);
-      ctx.fillStyle = '#dce7ff';
-      ctx.font = '9px monospace';
-      ctx.fillText(`LV.${lv}  G:${p.stats[C.STAT.GOLD]}`, C.SCREEN_W - 6, 24);
-      ctx.textAlign = 'left';
-
-      const pBuffs = [];
-      if (p.buffs[C.BUFF.STA_UP] > 0) pBuffs.push(`体+${p.buffs[C.BUFF.STA_UP]}`);
-      if (p.buffs[C.BUFF.STR_UP] > 0) pBuffs.push(`力+${p.buffs[C.BUFF.STR_UP]}`);
-      if (p.buffs[C.BUFF.TAIJI] > 0) pBuffs.push(`太极${state.taijiHits || p.buffs[C.BUFF.TAIJI]}`);
-      if (p.buffs[C.BUFF.PUPPET] > 0) pBuffs.push(`傀儡${state.puppetHits || p.buffs[C.BUFF.PUPPET]}`);
-      if (state.disguiseNpcId >= 0) pBuffs.push('伪装');
-      if (pBuffs.length > 0) {
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(4, 33, C.SCREEN_W - 8, 13);
-        ctx.fillStyle = '#8ef0c0';
-        ctx.font = '9px "Microsoft YaHei", monospace';
-        ctx.fillText(pBuffs.join('  '), 8, 43);
-      }
-
-      ctx.fillStyle = 'rgba(10, 8, 16, 0.72)';
-      ctx.fillRect(0, C.SCREEN_H - 18, C.SCREEN_W, 18);
-      ctx.font = '9px "Microsoft YaHei", sans-serif';
-      ctx.fillStyle = '#d5c7a3';
-      ctx.fillText(
-        state.scene === C.SCENE.MAZE
-          ? 'Enter攻击  1-6技能  Tab地图  Esc菜单'
-          : '方向键/点击寻路  Enter对话  Esc菜单',
-        8,
-        C.SCREEN_H - 6
-      );
+      // HUD bars moved outside #gameCanvas into DOM (#hudTop / #hudBottom) to avoid overlapping the map.
     }
 
     drawToasts(state) {
       if (!state.toasts.length) return;
       const ctx = this.ctx;
-      let y = 52;
+      let y = 10;
       ctx.font = '10px "Microsoft YaHei", SimSun, sans-serif';
       for (const t of state.toasts) {
         const w = Math.min(C.SCREEN_W - 16, ctx.measureText(t.text).width + 14);

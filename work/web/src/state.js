@@ -13,8 +13,9 @@
       this.tx = tx;
       this.ty = ty;
       this.dir = 4; // face South
-      this.animId = 0;
+      this.animId = 2; // facing South idle (d4 = 2)
       this.animTick = 0;
+      this.animTimerMs = 0;
       this.animFrame = 0;
       this.stats = new Int32Array(26);
       this.alive = true;

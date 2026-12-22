@@ -382,13 +382,22 @@
           }
           case 0xd3: { // SET_DIR npc_id, dir
             const ent = st.findEntityByNpcId(this.val(args[0]));
-            if (ent) ent.dir = this.val(args[1]) & 7;
+            if (ent) {
+              ent.dir = this.val(args[1]) & 7;
+              if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+                this.game.scenes.syncEntityDirAnim(ent, 0);
+              }
+            }
             this.pc++;
             break;
           }
           case 0xd4: { // SET_ANIM npc_id, anim_id
             const ent = st.findEntityByNpcId(this.val(args[0]));
-            if (ent) ent.animId = this.val(args[1]);
+            if (ent) {
+              ent.animId = this.val(args[1]);
+              ent.animFrame = 0;
+              ent.animTimerMs = 0;
+            }
             this.pc++;
             break;
           }
@@ -403,11 +412,11 @@
             this.pc++;
             break;
           }
-          case 0xd7: { // GET_GAME_VAR var_idx, dst_reg
+          case 0xd7: { // GET_GAME_VAR var_idx, dst_reg (eg.mod:0x070d0 reads game[0x40 + vIdx*4])
             const vIdx = this.val(args[0]);
             let out = 0;
-            if (vIdx === 0) out = st.scene;
-            else if (vIdx === 1) out = st.curDungeon;
+            if (vIdx === 0) out = st.curSceneState;
+            else if (vIdx === 1) out = st.curSceneState === C.SCENE.MAZE ? st.curDungeon : st.curMapId;
             else if (vIdx === 2) out = st.curFloor;
             this.setRegIndirect(args[1], out);
             this.pc++;

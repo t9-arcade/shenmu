@@ -31,6 +31,104 @@
       this.layoutEditMode = false;
       this.vpadLayouts = this.loadVpadLayouts();
       this.sampleSaveUnlocked = false;
+      this.hudEls = null;
+      this.lastHudKey = '';
+      this.lastHudVisible = null;
+      this.lastBuffsVisible = null;
+    }
+
+    cacheHudElements() {
+      this.hudEls = {
+        frame: document.getElementById('gameFrame'),
+        top: document.getElementById('hudTop'),
+        bottom: document.getElementById('hudBottom'),
+        hpFill: document.getElementById('hudHpFill'),
+        hpText: document.getElementById('hudHpText'),
+        hungerFill: document.getElementById('hudHungerFill'),
+        hungerText: document.getElementById('hudHungerText'),
+        area: document.getElementById('hudArea'),
+        lvGold: document.getElementById('hudLvGold'),
+        buffs: document.getElementById('hudBuffs'),
+      };
+    }
+
+    syncGameHud() {
+      if (!this.hudEls || !this.state || !this.vm) return;
+      const st = this.state;
+      const h = this.hudEls;
+      const worldScene =
+        st.scene === C.SCENE.TOWN ||
+        st.scene === C.SCENE.MAZE ||
+        st.scene === C.SCENE.TREASURE ||
+        st.prevScene === C.SCENE.TOWN ||
+        st.prevScene === C.SCENE.MAZE ||
+        st.prevScene === C.SCENE.TREASURE;
+      const showHud = Boolean(worldScene && st.scene !== C.SCENE.CUTSCENE && !this.vm.dialog);
+      const showBottom = showHud && !this.isMobile;
+
+      const p = st.player;
+      const hp = Math.max(0, p.stats[C.STAT.HP]);
+      const maxHp = Math.max(1, p.stats[C.STAT.MAX_HP]);
+      const hunger = Math.max(0, Math.min(100, p.stats[C.STAT.HUNGER]));
+      const lv = p.stats[C.STAT.LEVEL];
+      const gold = p.stats[C.STAT.GOLD];
+      const area = showHud ? st.getCurrentAreaName() : '';
+      const pBuffs = [];
+      if (showHud) {
+        if (p.buffs[C.BUFF.STA_UP] > 0) pBuffs.push(`体+${p.buffs[C.BUFF.STA_UP]}`);
+        if (p.buffs[C.BUFF.STR_UP] > 0) pBuffs.push(`力+${p.buffs[C.BUFF.STR_UP]}`);
+        if (p.buffs[C.BUFF.TAIJI] > 0) pBuffs.push(`太极${st.taijiHits || p.buffs[C.BUFF.TAIJI]}`);
+        if (p.buffs[C.BUFF.PUPPET] > 0) pBuffs.push(`傀儡${st.puppetHits || p.buffs[C.BUFF.PUPPET]}`);
+        if (st.disguiseNpcId >= 0) pBuffs.push('伪装');
+      }
+      const buffsText = pBuffs.join('  ');
+      const showBuffs = showHud && buffsText.length > 0;
+      const hint = st.scene === C.SCENE.MAZE
+        ? 'Enter攻击  1-6技能  Tab地图  Esc菜单'
+        : '方向键/点击寻路  Enter对话  Esc菜单';
+
+      const key = `${showHud ? 1 : 0}|${showBottom ? 1 : 0}|${showBuffs ? 1 : 0}|${hp}/${maxHp}|${hunger}|${lv}|${gold}|${area}|${buffsText}|${hint}`;
+      if (key === this.lastHudKey) return;
+      this.lastHudKey = key;
+
+      if (h.top) h.top.classList.toggle('hidden', !showHud);
+      if (h.bottom) h.bottom.classList.toggle('hidden', !showBottom);
+      if (h.buffs) h.buffs.classList.toggle('hidden', !showBuffs);
+
+      if (showHud) {
+        const hpPct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+        if (h.hpFill) h.hpFill.style.width = `${hpPct}%`;
+        if (h.hpText) h.hpText.textContent = `HP ${hp}/${maxHp}`;
+        if (h.hungerFill) {
+          h.hungerFill.style.width = `${hunger}%`;
+          h.hungerFill.style.background = hunger < 40 ? '#e67e22' : '#f1c40f';
+        }
+        if (h.hungerText) h.hungerText.textContent = `饱 ${hunger}%`;
+        if (h.area) h.area.textContent = area;
+        if (h.lvGold) h.lvGold.textContent = `LV.${lv}  G:${gold}`;
+        if (h.buffs) h.buffs.textContent = buffsText;
+      }
+      if (showBottom && h.bottom) {
+        h.bottom.textContent = hint;
+      }
+
+      if (this.lastHudVisible !== showHud || this.lastBuffsVisible !== showBuffs) {
+        this.lastHudVisible = showHud;
+        this.lastBuffsVisible = showBuffs;
+        this.updateViewportLayout();
+      }
+    }
+
+    syncFrameWidth(w) {
+      const frame = this.hudEls && this.hudEls.frame;
+      if (!frame) return;
+      if (w === 'fit') {
+        frame.style.width = '100%';
+        frame.style.maxWidth = '540px';
+      } else {
+        frame.style.width = `${w}px`;
+        frame.style.maxWidth = 'none';
+      }
     }
 
     async boot() {
@@ -96,6 +194,7 @@
         this.combat = new window.CombatEngine(this);
         this.scenes = new window.SceneManager(this);
 
+        this.cacheHudElements();
         this.bindInputs();
         this.bindUiControls();
         this.syncFullscreenUi();
@@ -427,12 +526,20 @@
             availW = Math.max(120, stageRect.width - 4);
             availH = Math.max(160, stageRect.height - 6);
           }
-          const fitScale = Math.min(availW / C.SCREEN_W, availH / C.SCREEN_H);
+          const hudTopH = this.hudEls && this.hudEls.top && !this.hudEls.top.classList.contains('hidden')
+            ? this.hudEls.top.offsetHeight
+            : 0;
+          const hudBottomH = this.hudEls && this.hudEls.bottom && !this.hudEls.bottom.classList.contains('hidden')
+            ? this.hudEls.bottom.offsetHeight
+            : 0;
+          const hudOverhead = hudTopH + hudBottomH + 4;
+          const fitScale = Math.min(availW / C.SCREEN_W, Math.max(80, availH - hudOverhead) / C.SCREEN_H);
           const w = Math.floor(C.SCREEN_W * fitScale);
           const h = Math.floor(C.SCREEN_H * fitScale);
           this.canvas.style.maxWidth = 'none';
           this.canvas.style.width = `${w}px`;
           this.canvas.style.height = `${h}px`;
+          this.syncFrameWidth(w);
         }
         this.applyVpadPositions(orient);
       } else {
@@ -446,14 +553,21 @@
           const leftWing = document.getElementById('vpadLeft');
           const topH = topbar ? topbar.getBoundingClientRect().height : 0;
           const vpadH = leftWing && !leftWing.classList.contains('hidden') ? leftWing.getBoundingClientRect().height + 12 : 0;
+          const hudTopH = this.hudEls && this.hudEls.top && !this.hudEls.top.classList.contains('hidden')
+            ? this.hudEls.top.offsetHeight
+            : 0;
+          const hudBottomH = this.hudEls && this.hudEls.bottom && !this.hudEls.bottom.classList.contains('hidden')
+            ? this.hudEls.bottom.offsetHeight
+            : 0;
           const availW = Math.max(240, window.innerWidth - 24);
-          const availH = Math.max(320, window.innerHeight - topH - vpadH - 28);
+          const availH = Math.max(160, window.innerHeight - topH - vpadH - hudTopH - hudBottomH - 32);
           const fitScale = Math.min(availW / C.SCREEN_W, availH / C.SCREEN_H);
           const w = Math.floor(C.SCREEN_W * fitScale);
           const h = Math.floor(C.SCREEN_H * fitScale);
           this.canvas.style.maxWidth = 'none';
           this.canvas.style.width = `${w}px`;
           this.canvas.style.height = `${h}px`;
+          this.syncFrameWidth(w);
         } else {
           this.applyDesktopScale();
         }
@@ -507,10 +621,13 @@
         this.canvas.style.width = '100%';
         this.canvas.style.height = 'auto';
         this.canvas.style.maxWidth = '540px';
+        this.syncFrameWidth('fit');
       } else {
+        const w = C.SCREEN_W * s;
         this.canvas.style.maxWidth = 'none';
-        this.canvas.style.width = `${C.SCREEN_W * s}px`;
+        this.canvas.style.width = `${w}px`;
         this.canvas.style.height = `${C.SCREEN_H * s}px`;
+        this.syncFrameWidth(w);
       }
     }
 
@@ -872,6 +989,7 @@
     loop() {
       if (!this.running) return;
       this.scenes.update();
+      this.syncGameHud();
       this.syncSkillButtons();
       this.scenes.render(this.renderer);
       requestAnimationFrame(() => this.loop());

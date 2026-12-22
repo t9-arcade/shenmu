@@ -62,6 +62,11 @@
       const st = this.state;
       const p = st.player;
       p.dir = dir & 7;
+      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+        this.game.scenes.syncEntityDirAnim(p, 0);
+        p.animFrame = 0;
+        p.animTimerMs = 0;
+      }
       const nx = p.tx + C.DIR_DX[p.dir];
       const ny = p.ty + C.DIR_DY[p.dir];
       if (!st.map || nx < 0 || ny < 0 || nx >= st.map.w || ny >= st.map.h) return false;
@@ -77,6 +82,9 @@
         const npc = st.findEntityByIdx(cell - 100);
         if (npc) {
           npc.dir = (p.dir + 4) & 7;
+          if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+            this.game.scenes.syncEntityDirAnim(npc, 0);
+          }
           const info = st.getDbNpc(npc.npcId);
           if (info && info.scriptId > 0) this.game.vm.start(info.scriptId);
         }
@@ -95,6 +103,9 @@
     playerNormalAttack() {
       const st = this.state;
       const p = st.player;
+      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+        this.game.scenes.syncEntityDirAnim(p, 8);
+      }
       this.breakDisguise();
       const mult = this.getHungerMult();
       let hitAny = false;
@@ -271,6 +282,7 @@
           st.addToast('只能在村外使用家传古灯');
           return false;
         }
+        if (st.scene === C.SCENE.BAG) st.scene = worldScene;
         this.game.vm.start(item.scriptId);
         return true;
       }
@@ -286,13 +298,11 @@
         return true;
       }
 
-      // Teleport scrolls (20, 21, 22, 25)
+      // Teleport scrolls (20, 21, 22, 25) — only consume when standing on purple seal (10,13) in 村外
       if (itemId === 20 || itemId === 21 || itemId === 22 || itemId === 25) {
-        if (worldScene !== C.SCENE.TOWN || st.curMapId !== 3) {
-          st.addToast('这里使用没什么效果');
-          return false;
-        }
-        st.removeItem(itemId, 1);
+        const onSeal = worldScene === C.SCENE.TOWN && st.curMapId === 3 && st.player.tx === 10 && st.player.ty === 13;
+        if (st.scene === C.SCENE.BAG) st.scene = worldScene;
+        if (onSeal) st.removeItem(itemId, 1);
         this.game.vm.start(item.scriptId);
         return true;
       }
@@ -436,7 +446,12 @@
 
       // Standard healing/food/scroll items with SC script (1..5, 14, etc.)
       if (item.scriptId > 0) {
-        st.removeItem(itemId, 1);
+        const sc = st.data.scripts[item.scriptId];
+        const scriptRemoves = Boolean(sc && sc.insts && sc.insts.some(([op]) => op === 0xcf));
+        if (!scriptRemoves) st.removeItem(itemId, 1);
+        if (st.scene === C.SCENE.BAG && worldScene === C.SCENE.TOWN) {
+          st.scene = worldScene;
+        }
         this.game.vm.start(item.scriptId, () => {
           if (inMaze) this.endPlayerTurn(0);
         });

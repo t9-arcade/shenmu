@@ -107,10 +107,12 @@
       st.showMinimap = false;
 
       if (target === C.SCENE.TITLE) {
+        st.curSceneState = C.SCENE.TITLE;
         this.splashTimer = 0;
         st.bgImageId = -1;
         g.audio.stop();
       } else if (target === C.SCENE.MAIN_MENU) {
+        st.curSceneState = C.SCENE.MAIN_MENU;
         this.mainMenuIdx = 0;
         this.confirmNewGame = false;
         st.bgImageId = -1;
@@ -194,10 +196,37 @@
             e.pixelOffY = e.moveStartOffY * t;
           }
         }
-        e.animTick++;
-        if (e.animTick >= 10) {
-          e.animTick = 0;
-          e.animFrame++;
+        e.animTimerMs = (e.animTimerMs || 0) + 1000 / 60;
+        let siId = e.dbsiId;
+        if (e === st.player && st.disguiseNpcId >= 0) {
+          const npcInfo = st.getDbNpc(st.disguiseNpcId);
+          if (npcInfo) siId = npcInfo.dbsiId;
+        }
+        const si = st.getDbSi(siId);
+        const spr = st.data.sprs[si.sprIdx];
+        if (spr && spr.anims && spr.anims.length > 0) {
+          const animIdx = e.animId < spr.anims.length
+            ? e.animId
+            : (this.dirToAnim4(e.dir) % spr.anims.length);
+          const anim = spr.anims[animIdx];
+          if (anim && anim.frames && anim.frames.length > 0) {
+            e.animFrame %= anim.frames.length;
+            const delayMs = anim.hasDelay
+              ? Math.max(50, anim.frames[e.animFrame][1] || 150)
+              : 150;
+            if (e.animTimerMs >= delayMs) {
+              e.animTimerMs -= delayMs;
+              if (e.animFrame + 1 < anim.frames.length) {
+                e.animFrame++;
+              } else if (animIdx >= 8) {
+                this.syncEntityDirAnim(e, 0);
+                e.animFrame = 0;
+                e.animTimerMs = 0;
+              } else {
+                e.animFrame = 0;
+              }
+            }
+          }
         }
       }
 
@@ -250,7 +279,7 @@
           this.changeScene(C.SCENE.MAZE);
           return;
         }
-        if (st.frameTick % 6 === 0) {
+        if (st.frameTick % 8 === 0) {
           this.updateTownNpcs();
         }
       }
@@ -267,6 +296,31 @@
       }
     }
 
+    dirToAnim4(dir) {
+      // Matches eg.mod 0x13f44: 0=N->0, 1/2/3=E->1, 4=S->2, 5/6/7=W->3
+      const D4 = [0, 1, 1, 1, 2, 3, 3, 3];
+      return D4[dir & 7];
+    }
+
+    syncEntityDirAnim(ent, actionOffset = 0) {
+      const st = this.state;
+      if (!ent || ent.npcId === 20) return;
+      let siId = ent.dbsiId;
+      if (ent === st.player && st.disguiseNpcId >= 0) {
+        const npcInfo = st.getDbNpc(st.disguiseNpcId);
+        if (npcInfo) siId = npcInfo.dbsiId;
+      }
+      const si = st.getDbSi(siId);
+      const spr = st.data.sprs[si.sprIdx];
+      if (!spr || !spr.anims || spr.anims.length < 4) return;
+      const target = actionOffset + this.dirToAnim4(ent.dir);
+      if (target < spr.anims.length && ent.animId !== target) {
+        ent.animId = target;
+        ent.animFrame = 0;
+        ent.animTimerMs = 0;
+      }
+    }
+
     tryStepTownNpc(ent, dir, durationFrames = 18) {
       const st = this.state;
       if (!st.map) return false;
@@ -276,6 +330,7 @@
       if (!this.game.mapEngine.isWalkable(nx, ny)) return false;
       if (st.curMapId === 3 && ny === 0 && nx >= 9 && nx <= 11) return false;
       ent.dir = d;
+      this.syncEntityDirAnim(ent, 0);
       const oldX = ent.tx;
       const oldY = ent.ty;
       this.game.mapEngine.moveEntity(ent, nx, ny, true);
@@ -311,7 +366,10 @@
         if (mode === 2) {
           if (dist <= 1 && this.dirBetween(p.tx, p.ty, ent.tx, ent.ty) === (p.dir & 7)) {
             const faceDir = this.dirBetween(ent.tx, ent.ty, p.tx, p.ty);
-            if (faceDir >= 0) ent.dir = faceDir;
+            if (faceDir >= 0) {
+              ent.dir = faceDir;
+              this.syncEntityDirAnim(ent, 0);
+            }
             continue;
           }
           if (st.curMapId === 2 && ent.ty > 15 && ent.tx >= 9 && ent.tx <= 10) {
@@ -338,16 +396,16 @@
           // Flee from player (eg.mod 0x00eb8..0x010cc, e.g. 若兰花)
           let moved = false;
           if (ent.ty === p.ty) {
-            moved = this.tryStepTownNpc(ent, Math.random() < 0.5 ? 0 : 4, 18);
+            moved = this.tryStepTownNpc(ent, Math.random() < 0.5 ? 0 : 4, 26);
           } else if (ent.tx === p.tx) {
-            moved = this.tryStepTownNpc(ent, Math.random() < 0.5 ? 6 : 2, 18);
+            moved = this.tryStepTownNpc(ent, Math.random() < 0.5 ? 6 : 2, 26);
           } else if ((Math.floor(Math.random() * 100) & 1) === 0) {
-            moved = this.tryStepTownNpc(ent, ent.ty < p.ty ? 0 : 4, 18);
+            moved = this.tryStepTownNpc(ent, ent.ty < p.ty ? 0 : 4, 26);
           } else {
-            moved = this.tryStepTownNpc(ent, ent.tx > p.tx ? 2 : 6, 18);
+            moved = this.tryStepTownNpc(ent, ent.tx > p.tx ? 2 : 6, 26);
           }
           if (!moved) {
-            this.tryStepTownNpc(ent, Math.floor(Math.random() * 4) * 2, 18);
+            this.tryStepTownNpc(ent, Math.floor(Math.random() * 4) * 2, 26);
           }
         }
       }
@@ -397,6 +455,8 @@
             if (d >= 0) {
               p.dir = d;
               target.dir = (p.dir + 4) & 7;
+              this.syncEntityDirAnim(p, 0);
+              this.syncEntityDirAnim(target, 0);
             }
             this.cancelAutoPath();
             const info = st.getDbNpc(target.npcId);
@@ -683,6 +743,8 @@
               if (d >= 0) {
                 p.dir = d;
                 target.dir = (p.dir + 4) & 7;
+                this.syncEntityDirAnim(p, 0);
+                this.syncEntityDirAnim(target, 0);
               }
               const info = st.getDbNpc(target.npcId);
               if (info && info.scriptId > 0) g.vm.start(info.scriptId);
@@ -773,6 +835,7 @@
         const npc = st.findEntityByIdx(cell - 100);
         if (npc) {
           npc.dir = (p.dir + 4) & 7;
+          this.syncEntityDirAnim(npc, 0);
           const info = st.getDbNpc(npc.npcId);
           if (info && info.scriptId > 0) {
             this.game.vm.start(info.scriptId);
@@ -785,6 +848,9 @@
       const st = this.state;
       const p = st.player;
       p.dir = dir & 7;
+      this.syncEntityDirAnim(p, 0);
+      p.animFrame = 0;
+      p.animTimerMs = 0;
       const nx = p.tx + C.DIR_DX[p.dir];
       const ny = p.ty + C.DIR_DY[p.dir];
       if (!st.map || nx < 0 || ny < 0 || nx >= st.map.w || ny >= st.map.h) return undefined;

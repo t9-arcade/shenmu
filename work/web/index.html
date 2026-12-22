@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>神墓 — PC 重构版 (BREW → HTML5)</title>
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
   <div class="shell">
@@ -48,8 +48,24 @@
         </div>
 
         <div id="canvasStage" class="canvas-stage">
-          <canvas id="gameCanvas" width="240" height="320"></canvas>
-          <div id="loadingOverlay" class="loading">正在初始化...</div>
+          <div id="gameFrame" class="game-frame">
+            <div id="hudTop" class="game-hud-top hidden">
+              <div class="hud-bars">
+                <div class="hud-bar hud-hp"><div id="hudHpFill" class="hud-bar-fill"></div><span id="hudHpText" class="hud-bar-text">HP 0/0</span></div>
+                <div class="hud-bar hud-hunger"><div id="hudHungerFill" class="hud-bar-fill"></div><span id="hudHungerText" class="hud-bar-text">饱 100%</span></div>
+              </div>
+              <div class="hud-meta">
+                <div id="hudArea" class="hud-area"></div>
+                <div id="hudLvGold" class="hud-lvgold"></div>
+              </div>
+              <div id="hudBuffs" class="hud-buffs hidden"></div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="gameCanvas" width="240" height="320"></canvas>
+              <div id="loadingOverlay" class="loading">正在初始化...</div>
+            </div>
+            <div id="hudBottom" class="game-hud-bottom hidden"></div>
+          </div>
         </div>
 
         <div id="vpadRight" class="vpad-wing vpad-right hidden">
@@ -93,12 +109,12 @@
   <script src="src/constants.js?v=4"></script>
   <script src="src/sf2.js?v=1"></script>
   <script src="src/audio.js?v=4"></script>
-  <script src="src/state.js?v=4"></script>
-  <script src="src/renderer.js?v=6"></script>
+  <script src="src/state.js?v=5"></script>
+  <script src="src/renderer.js?v=7"></script>
   <script src="src/map_engine.js?v=4"></script>
-  <script src="src/script_vm.js?v=8"></script>
-  <script src="src/combat.js?v=4"></script>
-  <script src="src/scenes.js?v=7"></script>
-  <script src="src/main.js?v=13"></script>
+  <script src="src/script_vm.js?v=9"></script>
+  <script src="src/combat.js?v=5"></script>
+  <script src="src/scenes.js?v=8"></script>
+  <script src="src/main.js?v=14"></script>
 </body>
 </html>
