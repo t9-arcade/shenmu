@@ -1,0 +1,718 @@
+// 《神墓》 Web/HTML5 Port — Roguelike Combat, Skills, Items, Buffs, Hunger & Enemy AI
+(function (global) {
+  'use strict';
+  const C = global.ShenmuConst;
+
+  class CombatEngine {
+    constructor(game) {
+      this.game = game;
+      this.state = game.state;
+    }
+
+    rand(n) {
+      return n <= 0 ? 0 : Math.floor(Math.random() * n);
+    }
+
+    getHungerMult() {
+      const h = this.state.player.stats[C.STAT.HUNGER];
+      if (h < 40) return 6;
+      if (h >= 41 && h <= 69) return 8;
+      return 10;
+    }
+
+    // Check if target is within attacker's weapon range/direction (eg.mod:0x173d4)
+    inAttackRange(attacker, target) {
+      const mask = attacker.stats[C.STAT.RANGE_MASK] || 0;
+      const maxDist = (mask & 16) ? 2 : 1;
+      const dx = target.tx - attacker.tx;
+      const dy = target.ty - attacker.ty;
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+      if (adx === 0 && ady === 0) return false;
+      if (Math.max(adx, ady) > maxDist) return false;
+      // Must be aligned on orthogonal or diagonal ray
+      if (dx !== 0 && dy !== 0 && adx !== ady) return false;
+      const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
+      const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
+      let targetDir = -1;
+      for (let d = 0; d < 8; d++) {
+        if (C.DIR_DX[d] === sx && C.DIR_DY[d] === sy) {
+          targetDir = d;
+          break;
+        }
+      }
+      if (targetDir === -1) return false;
+      if (targetDir === (attacker.dir & 7)) return true;
+      if (mask & 8) {
+        const diff = Math.abs(targetDir - (attacker.dir & 7));
+        if (diff === 1 || diff === 7) return true;
+      }
+      return false;
+    }
+
+    breakDisguise() {
+      if (this.state.disguiseNpcId >= 0) {
+        this.state.disguiseNpcId = -1;
+        this.state.addToast('鬼画符效果解除');
+      }
+    }
+
+    // Player tries to step in direction d (0..7)
+    playerMove(dir) {
+      const st = this.state;
+      const p = st.player;
+      p.dir = dir & 7;
+      const nx = p.tx + C.DIR_DX[p.dir];
+      const ny = p.ty + C.DIR_DY[p.dir];
+      if (!st.map || nx < 0 || ny < 0 || nx >= st.map.w || ny >= st.map.h) return false;
+
+      const cell = st.map.l2[ny * st.map.w + nx];
+      if (cell >= 101) {
+        // Bump into enemy -> normal melee attack!
+        if (st.scene === C.SCENE.MAZE) {
+          this.playerNormalAttack();
+          return true;
+        }
+        // In town bump -> talk to NPC
+        const npc = st.findEntityByIdx(cell - 100);
+        if (npc) {
+          const info = st.getDbNpc(npc.npcId);
+          if (info && info.scriptId > 0) this.game.vm.start(info.scriptId);
+        }
+        return false;
+      }
+      if (cell !== 0) return false;
+
+      this.game.mapEngine.moveEntity(p, nx, ny);
+      this.game.audio.playSfx('step');
+      if (st.scene === C.SCENE.MAZE) {
+        this.endPlayerTurn(0);
+      }
+      return true;
+    }
+
+    playerNormalAttack() {
+      const st = this.state;
+      const p = st.player;
+      this.breakDisguise();
+      const mult = this.getHungerMult();
+      let hitAny = false;
+
+      for (let i = 1; i < st.entities.length; i++) {
+        const e = st.entities[i];
+        if (!e.alive) continue;
+        if (!this.inAttackRange(p, e)) continue;
+        hitAny = true;
+        let base = p.stats[C.STAT.ATK] - e.stats[C.STAT.DEF];
+        if (base <= 0) base = 1;
+        const spread = Math.trunc(base / 5);
+        let dmg = base + this.rand(spread) * 2 - spread;
+        dmg = Math.max(1, Math.trunc((dmg * mult) / 10));
+        e.buffs[C.BUFF.SLEEP] = 0; // wake up sleeping enemy
+        this.dealDamageToEnemy(e, dmg);
+      }
+
+      if (!hitAny) {
+        st.addFloatingText(p.tx + C.DIR_DX[p.dir], p.ty + C.DIR_DY[p.dir], '空', '#bbb');
+      } else {
+        this.game.audio.playSfx('hit');
+      }
+      this.endPlayerTurn(0);
+    }
+
+    dealDamageToEnemy(e, dmg) {
+      const st = this.state;
+      e.stats[C.STAT.HP] -= dmg;
+      e.hitFlash = 8;
+      st.addFloatingText(e.tx, e.ty, `-${dmg}`, '#ff6b6b');
+    }
+
+    getSkillHpCost(skillId, lv) {
+      if (skillId <= 2) return lv * 2;
+      if (skillId === 3) return Math.max(1, 10 - lv);
+      if (skillId === 4) return lv * 10;
+      if (skillId === 5) return 20 + lv * 10;
+      return 0;
+    }
+
+    useSkill(skillId) {
+      const st = this.state;
+      if (st.scene !== C.SCENE.MAZE) {
+        st.addToast('只能在迷宫中使用技能');
+        return false;
+      }
+      if (skillId < 0 || skillId >= 6) return false;
+      const sk = st.skills[skillId];
+      if (!sk || sk.level <= 0) {
+        st.addToast('尚未学会该技能');
+        return false;
+      }
+      const lv = sk.level;
+      const cost = this.getSkillHpCost(skillId, lv);
+      const p = st.player;
+      if (p.stats[C.STAT.HP] <= cost) {
+        st.addToast('生命值不足，无法使用');
+        return false;
+      }
+      this.breakDisguise();
+      const mult = this.getHungerMult();
+
+      if (skillId === 0) {
+        // 凌波微步: teleport to random walkable floor tile
+        for (let tries = 0; tries < 200; tries++) {
+          const rx = 1 + this.rand(st.map.w - 2);
+          const ry = 1 + this.rand(st.map.h - 2);
+          if (this.game.mapEngine.isWalkable(rx, ry)) {
+            this.game.mapEngine.moveEntity(p, rx, ry);
+            break;
+          }
+        }
+        st.addFloatingText(p.tx, p.ty, '瞬移!', '#70e1f5');
+      } else {
+        for (let i = 1; i < st.entities.length; i++) {
+          const e = st.entities[i];
+          if (!e.alive) continue;
+          if (skillId === 3) {
+            // 玄奘经: AoE Chebyshev <= 2 sleep
+            if (Math.abs(p.tx - e.tx) <= 2 && Math.abs(p.ty - e.ty) <= 2) {
+              if (this.rand(100) < 80) {
+                e.buffs[C.BUFF.SLEEP] = lv + 1;
+                st.addFloatingText(e.tx, e.ty, '昏睡!', '#a0c4ff');
+              }
+            }
+          } else if (this.inAttackRange(p, e)) {
+            e.buffs[C.BUFF.SLEEP] = 0;
+            if (skillId === 1) {
+              // 拈花指
+              const dmg = Math.max(1, Math.trunc((lv * 3 * mult) / 10));
+              this.dealDamageToEnemy(e, dmg);
+              if (this.rand(100) < 30 + lv * 4) {
+                e.buffs[C.BUFF.STUN] = 1 + Math.trunc(lv / 3);
+                st.addFloatingText(e.tx, e.ty, '定身!', '#ffd166');
+              }
+            } else if (skillId === 2) {
+              // 狂斩
+              const base = Math.max(1, p.stats[C.STAT.ATK] - e.stats[C.STAT.DEF]);
+              const raw = base + lv * 2 + this.rand(lv * lv * 2);
+              const dmg = Math.max(1, Math.trunc((raw * mult) / 10));
+              this.dealDamageToEnemy(e, dmg);
+            } else if (skillId === 4) {
+              // 舍命一击 (ignores DEF)
+              const raw = p.stats[C.STAT.ATK] + lv * 10;
+              const dmg = Math.max(1, Math.trunc((raw * mult) / 10));
+              this.dealDamageToEnemy(e, dmg);
+            } else if (skillId === 5) {
+              // 如来神掌 (knockback up to lv tiles + massive dmg)
+              const d = p.dir & 7;
+              let kx = e.tx;
+              let ky = e.ty;
+              for (let s = 1; s <= lv; s++) {
+                const tx = e.tx + C.DIR_DX[d] * s;
+                const ty = e.ty + C.DIR_DY[d] * s;
+                if (this.game.mapEngine.isWalkable(tx, ty)) {
+                  kx = tx;
+                  ky = ty;
+                } else break;
+              }
+              if (kx !== e.tx || ky !== e.ty) {
+                this.game.mapEngine.moveEntity(e, kx, ky);
+              }
+              const raw = 40 + lv * 20;
+              const dmg = Math.max(1, Math.trunc((raw * mult) / 10));
+              this.dealDamageToEnemy(e, dmg);
+            }
+          }
+        }
+        this.game.audio.playSfx('hit');
+      }
+
+      // Skill XP & Level Up (eg.mod:0x16bc4)
+      if (sk.level < 5) {
+        sk.xp++;
+        if (sk.xp >= 10 + sk.level * 5) {
+          sk.level++;
+          sk.xp = 0;
+          const info = st.getDbSkill(skillId);
+          st.addToast(`${info ? info.name : '技能'} 提升至等级${sk.level}!`);
+        }
+      }
+
+      this.endPlayerTurn(cost);
+      return true;
+    }
+
+    // Use item from bag (handles equipment, consumables, talismans, key items)
+    useItem(itemId) {
+      const st = this.state;
+      const worldScene = st.scene === C.SCENE.BAG ? st.prevScene : st.scene;
+      const item = st.getDbItem(itemId);
+      if (!item || st.getItemQty(itemId) <= 0) return false;
+
+      // Weapon (flags == 7) or Armor (flags == 11) -> equip
+      if (item.flags === 7) {
+        st.setEquipped(item.id, st.getEquippedArmorId());
+        if (item.scriptId > 0) this.game.vm.start(item.scriptId);
+        st.recalcStats();
+        st.addToast(`已装备 ${item.name}`);
+        return true;
+      }
+      if (item.flags === 11) {
+        st.setEquipped(st.getEquippedWeaponId(), item.id);
+        if (item.scriptId > 0) this.game.vm.start(item.scriptId);
+        st.recalcStats();
+        st.addToast(`已装备 ${item.name}`);
+        return true;
+      }
+
+      // Key item: 家传古灯 (13)
+      if (itemId === 13) {
+        if (worldScene !== C.SCENE.TOWN || st.curMapId !== 3) {
+          st.addToast('只能在村外使用家传古灯');
+          return false;
+        }
+        this.game.vm.start(item.scriptId);
+        return true;
+      }
+
+      // Return talisman: 救急符 (70)
+      if (itemId === 70) {
+        if (worldScene !== C.SCENE.MAZE) {
+          st.addToast('现在不能使用');
+          return false;
+        }
+        st.removeItem(itemId, 1);
+        this.game.vm.start(63);
+        return true;
+      }
+
+      // Teleport scrolls (20, 21, 22, 25)
+      if (itemId === 20 || itemId === 21 || itemId === 22 || itemId === 25) {
+        if (worldScene !== C.SCENE.TOWN || st.curMapId !== 3) {
+          st.addToast('这里使用没什么效果');
+          return false;
+        }
+        st.removeItem(itemId, 1);
+        this.game.vm.start(item.scriptId);
+        return true;
+      }
+
+      // Combat / Buff items
+      const p = st.player;
+      const inMaze = worldScene === C.SCENE.MAZE;
+      if (itemId === 6) {
+        // 聚元丹: +20% stamina for 10 turns
+        const bonus = Math.trunc((p.stats[C.STAT.STAMINA] * 20) / 100);
+        p.buffs[C.BUFF.STA_UP] = 10;
+        p.stats[C.STAT.STAMINA] += bonus;
+        st.staPillBonus += bonus;
+        st.recalcStats();
+        st.addToast(`体力上升 ${bonus}`);
+        if (st.staPillBonus > Math.trunc((p.stats[C.STAT.STAMINA] * 4) / 10)) {
+          p.stats[C.STAT.HP] = Math.max(1, p.stats[C.STAT.HP] - Math.trunc(p.stats[C.STAT.HP] / 2));
+          st.addToast('补药多吃对身体有害');
+        }
+        st.removeItem(itemId, 1);
+        if (inMaze) this.endPlayerTurn(0);
+        return true;
+      }
+      if (itemId === 7) {
+        // 大力丸: +20% strength for 10 turns
+        const bonus = Math.trunc((p.stats[C.STAT.STRENGTH] * 20) / 100);
+        p.buffs[C.BUFF.STR_UP] = 10;
+        p.stats[C.STAT.STRENGTH] += bonus;
+        st.strPillBonus += bonus;
+        st.recalcStats();
+        st.addToast(`力量上升 ${bonus}`);
+        if (st.strPillBonus > Math.trunc((p.stats[C.STAT.STRENGTH] * 4) / 10)) {
+          p.stats[C.STAT.HP] = Math.max(1, p.stats[C.STAT.HP] - Math.trunc(p.stats[C.STAT.HP] / 2));
+          st.addToast('补药多吃对身体有害');
+        }
+        st.removeItem(itemId, 1);
+        if (inMaze) this.endPlayerTurn(0);
+        return true;
+      }
+      if (itemId === 8) {
+        // 太极符
+        if (!inMaze) { st.addToast('现在不能使用'); return false; }
+        p.buffs[C.BUFF.TAIJI] = 10;
+        st.taijiHits = 5;
+        st.addToast('太极图案环绕周身!');
+        st.removeItem(itemId, 1);
+        this.endPlayerTurn(0);
+        return true;
+      }
+      if (itemId === 9) {
+        // 招魂符
+        if (!inMaze || !this.game.mapEngine.isInRoom(p.tx, p.ty)) {
+          st.addToast('只能在房间中使用');
+          return false;
+        }
+        const enemy = st.entities.find((e, idx) => idx > 0 && e.alive);
+        if (enemy) {
+          for (let d = 0; d < 8; d++) {
+            const tx = p.tx + C.DIR_DX[d];
+            const ty = p.ty + C.DIR_DY[d];
+            if (this.game.mapEngine.isWalkable(tx, ty)) {
+              this.game.mapEngine.moveEntity(enemy, tx, ty);
+              enemy.buffs[C.BUFF.LURE] = 10;
+              st.addToast('一个妖怪被吸引了');
+              break;
+            }
+          }
+        } else {
+          st.addToast('附近没有怪物');
+        }
+        st.removeItem(itemId, 1);
+        this.endPlayerTurn(0);
+        return true;
+      }
+      if (itemId === 10) {
+        // 神力符
+        if (p.buffs[C.BUFF.STR_UP] > 0) {
+          st.addToast('灵符不灵了');
+          return false;
+        }
+        const bonus = Math.trunc(p.stats[C.STAT.STRENGTH] / 2);
+        p.buffs[C.BUFF.STR_UP] = 10;
+        p.stats[C.STAT.STRENGTH] += bonus;
+        st.strPillBonus += bonus;
+        st.recalcStats();
+        st.addToast(`力量上升 ${bonus}`);
+        st.removeItem(itemId, 1);
+        if (inMaze) this.endPlayerTurn(0);
+        return true;
+      }
+      if (itemId === 11 || itemId === 15 || itemId === 18 || itemId === 19) {
+        // Thrown items along facing direction up to 5 tiles
+        if (!inMaze) { st.addToast('现在不能使用'); return false; }
+        this.breakDisguise();
+        const target = this.findThrownTarget(5);
+        st.removeItem(itemId, 1);
+        if (!target) {
+          st.addToast('没有击中怪物');
+        } else if (itemId === 11) {
+          target.buffs[C.BUFF.BURN] = 3;
+          st.addFloatingText(target.tx, target.ty, '灼烧!', '#ff922b');
+        } else if (itemId === 15) {
+          const pct = 10 + this.rand(991);
+          const dmg = Math.max(1, Math.trunc((p.stats[C.STAT.ATK] * pct) / 100));
+          this.dealDamageToEnemy(target, dmg);
+        } else if (itemId === 18) {
+          const dmg = 10 + (target.buffs[C.BUFF.BURN] > 0 ? 25 : 0);
+          this.dealDamageToEnemy(target, dmg);
+        } else if (itemId === 19) {
+          const dmg = 20 + (target.buffs[C.BUFF.BURN] > 0 ? 50 : 0);
+          this.dealDamageToEnemy(target, dmg);
+        }
+        this.endPlayerTurn(0);
+        return true;
+      }
+      if (itemId === 16) {
+        // 傀儡娃娃
+        if (!inMaze) { st.addToast('现在不能使用'); return false; }
+        p.buffs[C.BUFF.PUPPET] = 10;
+        st.puppetHits = 3;
+        st.addToast('傀儡娃娃护体 (3次反弹)');
+        st.removeItem(itemId, 1);
+        this.endPlayerTurn(0);
+        return true;
+      }
+      if (itemId === 17) {
+        // 鬼画符
+        if (!inMaze) { st.addToast('现在不能使用'); return false; }
+        const enemies = st.entities.filter((e, idx) => idx > 0 && e.alive);
+        if (enemies.length > 0) {
+          const pick = enemies[this.rand(enemies.length)];
+          st.disguiseNpcId = pick.npcId;
+          st.addToast(`伪装成了 ${pick.name}`);
+        } else {
+          st.addToast('没有可伪装的怪物');
+        }
+        st.removeItem(itemId, 1);
+        this.endPlayerTurn(0);
+        return true;
+      }
+
+      // Standard healing/food/scroll items with SC script (1..5, 14, etc.)
+      if (item.scriptId > 0) {
+        st.removeItem(itemId, 1);
+        this.game.vm.start(item.scriptId, () => {
+          if (inMaze) this.endPlayerTurn(0);
+        });
+        return true;
+      }
+
+      st.addToast('现在不能使用');
+      return false;
+    }
+
+    findThrownTarget(maxDist) {
+      const st = this.state;
+      const p = st.player;
+      const d = p.dir & 7;
+      for (let s = 1; s <= maxDist; s++) {
+        const tx = p.tx + C.DIR_DX[d] * s;
+        const ty = p.ty + C.DIR_DY[d] * s;
+        if (!st.map || tx < 0 || ty < 0 || tx >= st.map.w || ty >= st.map.h) break;
+        const cell = st.map.l2[ty * st.map.w + tx];
+        if (cell >= 101) {
+          const e = st.findEntityByIdx(cell - 100);
+          if (e && e.alive) return e;
+        }
+        if (cell !== 0) break;
+      }
+      return null;
+    }
+
+    endPlayerTurn(hpCost) {
+      const st = this.state;
+      const p = st.player;
+      if (hpCost > 0) {
+        p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - hpCost);
+      }
+
+      // Check dead enemies
+      this.checkDeadEnemies();
+
+      // Enemy AI turn
+      this.runEnemyTurns();
+
+      // Check dead enemies again (from puppet reflect)
+      this.checkDeadEnemies();
+
+      // Buffs & Burn tick
+      this.tickBuffs();
+      this.checkDeadEnemies();
+
+      // Hunger & Regen tick (eg.mod:0x0ffb4)
+      this.tickHungerAndTiles();
+    }
+
+    checkDeadEnemies() {
+      const st = this.state;
+      for (let i = 1; i < st.entities.length; i++) {
+        const e = st.entities[i];
+        if (!e.alive) continue;
+        if (e.stats[C.STAT.HP] <= 0) {
+          e.alive = false;
+          const map = st.map;
+          if (map && e.tx >= 0 && e.ty >= 0 && e.tx < map.w && e.ty < map.h) {
+            if (map.l2[e.ty * map.w + e.tx] === 100 + i) {
+              map.l2[e.ty * map.w + e.tx] = 0;
+            }
+          }
+          const exp = e.stats[C.STAT.EXP] || 0;
+          this.gainXp(exp);
+          st.addFloatingText(e.tx, e.ty, `+${exp}EXP`, '#8ef0c0');
+          const info = st.getDbNpc(e.npcId);
+          if (info && info.scriptId > 0) {
+            this.game.vm.start(info.scriptId);
+          }
+        }
+      }
+    }
+
+    gainXp(amount) {
+      const st = this.state;
+      const s = st.player.stats;
+      s[C.STAT.EXP] += amount;
+      while (s[C.STAT.EXP] >= s[C.STAT.LEVEL] * 20) {
+        const need = s[C.STAT.LEVEL] * 20;
+        s[C.STAT.EXP] -= need;
+        s[C.STAT.LEVEL]++;
+        s[C.STAT.STAT_POINTS] += 5;
+        st.recalcStats();
+        s[C.STAT.HP] = s[C.STAT.MAX_HP];
+        st.addToast(`吴铭等级提升至${s[C.STAT.LEVEL]}级! 获得5点属性点`);
+      }
+    }
+
+    runEnemyTurns() {
+      const st = this.state;
+      const p = st.player;
+      for (let i = 1; i < st.entities.length; i++) {
+        const e = st.entities[i];
+        if (!e.alive) continue;
+        if (e.buffs[C.BUFF.SLEEP] > 0 || e.buffs[C.BUFF.STUN] > 0) continue;
+
+        const disguisedSame = st.disguiseNpcId >= 0 && st.disguiseNpcId === e.npcId;
+        const dx = p.tx - e.tx;
+        const dy = p.ty - e.ty;
+        const dist = Math.max(Math.abs(dx), Math.abs(dy));
+
+        if (!disguisedSame && this.canEnemyAttack(e, p)) {
+          // Enemy attacks player!
+          let base = e.stats[C.STAT.ATK] - p.stats[C.STAT.DEF];
+          if (base <= 0) base = 1;
+          const spread = Math.trunc(base / 3);
+          let dmg = Math.max(1, base + this.rand(spread) * 2 - spread);
+
+          // Break disguise if hit by another monster type
+          if (st.disguiseNpcId >= 0 && st.disguiseNpcId !== e.npcId) {
+            this.breakDisguise();
+          }
+
+          // 太极符 dodge check
+          if (p.buffs[C.BUFF.TAIJI] > 0 && st.taijiHits > 0) {
+            if (this.rand(100) < Math.trunc(p.stats[C.STAT.HUNGER] / 2)) {
+              st.taijiHits--;
+              if (st.taijiHits <= 0) p.buffs[C.BUFF.TAIJI] = 0;
+              st.addFloatingText(p.tx, p.ty, 'Miss!', '#8ef0c0');
+              continue;
+            }
+          }
+
+          // 傀儡娃娃 reflect check
+          if (p.buffs[C.BUFF.PUPPET] > 0 && st.puppetHits > 0) {
+            st.puppetHits--;
+            if (st.puppetHits <= 0) p.buffs[C.BUFF.PUPPET] = 0;
+            this.dealDamageToEnemy(e, dmg);
+            st.addFloatingText(p.tx, p.ty, '反弹!', '#ffd97d');
+            continue;
+          }
+
+          p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - dmg);
+          p.hitFlash = 8;
+          st.addFloatingText(p.tx, p.ty, `-${dmg}`, '#ff4d4d');
+          this.game.audio.playSfx('hit');
+        } else if (!disguisedSame && (dist <= 4 || e.buffs[C.BUFF.LURE] > 0)) {
+          // Greedy chase player 1 tile
+          const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
+          const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
+          const candidates = [
+            [sx, sy],
+            [sx, 0],
+            [0, sy],
+          ];
+          for (const [cx, cy] of candidates) {
+            if (cx === 0 && cy === 0) continue;
+            const nx = e.tx + cx;
+            const ny = e.ty + cy;
+            if (this.game.mapEngine.isWalkable(nx, ny)) {
+              this.game.mapEngine.moveEntity(e, nx, ny);
+              break;
+            }
+          }
+        } else {
+          // Random wander
+          const d = this.rand(8);
+          const nx = e.tx + C.DIR_DX[d];
+          const ny = e.ty + C.DIR_DY[d];
+          if (this.game.mapEngine.isWalkable(nx, ny)) {
+            this.game.mapEngine.moveEntity(e, nx, ny);
+            e.dir = d;
+          }
+        }
+      }
+    }
+
+    canEnemyAttack(e, p) {
+      const dx = Math.abs(p.tx - e.tx);
+      const dy = Math.abs(p.ty - e.ty);
+      if (dx === 0 && dy === 0) return false;
+      const isBoss = (e.stats[C.STAT.RANGE_MASK] || 0) >= 16;
+      const maxD = isBoss ? 2 : 1;
+      return Math.max(dx, dy) <= maxD;
+    }
+
+    tickBuffs() {
+      const st = this.state;
+      // Player buffs
+      const p = st.player;
+      for (let b = 0; b < 11; b++) {
+        if (p.buffs[b] > 0) {
+          p.buffs[b]--;
+          if (p.buffs[b] === 0) {
+            if (b === C.BUFF.STA_UP && st.staPillBonus > 0) {
+              p.stats[C.STAT.STAMINA] = Math.max(1, p.stats[C.STAT.STAMINA] - st.staPillBonus);
+              st.staPillBonus = 0;
+              st.recalcStats();
+              st.addToast('体力上升 效果消失了');
+            } else if (b === C.BUFF.STR_UP && st.strPillBonus > 0) {
+              p.stats[C.STAT.STRENGTH] = Math.max(1, p.stats[C.STAT.STRENGTH] - st.strPillBonus);
+              st.strPillBonus = 0;
+              st.recalcStats();
+              st.addToast('力量上升 效果消失了');
+            } else if (b === C.BUFF.TAIJI) {
+              st.taijiHits = 0;
+              st.addToast('太极符 效果消失了');
+            } else if (b === C.BUFF.PUPPET) {
+              st.puppetHits = 0;
+              st.addToast('傀儡娃娃 效果消失了');
+            }
+          }
+        }
+      }
+
+      // Enemy buffs & burn damage (21, 14, 7)
+      for (let i = 1; i < st.entities.length; i++) {
+        const e = st.entities[i];
+        if (!e.alive) continue;
+        if (e.buffs[C.BUFF.BURN] > 0) {
+          const burnDmg = e.buffs[C.BUFF.BURN] * 7;
+          this.dealDamageToEnemy(e, burnDmg);
+        }
+        for (let b = 0; b < 11; b++) {
+          if (e.buffs[b] > 0) e.buffs[b]--;
+        }
+      }
+    }
+
+    tickHungerAndTiles() {
+      const st = this.state;
+      const p = st.player;
+      st.turnCounter = (st.turnCounter + 1) % 10;
+
+      if (st.scene === C.SCENE.MAZE) {
+        if (st.turnCounter % 3 === 0) {
+          const delta = Math.max(1, Math.trunc((p.stats[C.STAT.MAX_HP] * 3) / 100));
+          if (p.stats[C.STAT.HUNGER] > 0) {
+            p.stats[C.STAT.HP] = Math.min(p.stats[C.STAT.MAX_HP], p.stats[C.STAT.HP] + delta);
+          } else {
+            p.stats[C.STAT.HP] = Math.max(1, p.stats[C.STAT.HP] - delta);
+          }
+        }
+        if (st.turnCounter === 9 && p.stats[C.STAT.HUNGER] > 0) {
+          if (p.stats[C.STAT.HUNGER] === 69) st.addToast('感到饿了');
+          if (p.stats[C.STAT.HUNGER] === 39) st.addToast('饿得没力气了');
+          p.stats[C.STAT.HUNGER]--;
+        }
+      }
+
+      // Player death check
+      if (p.stats[C.STAT.HP] <= 0) {
+        this.game.vm.start(121);
+        return;
+      }
+
+      // Check tile triggers under player
+      if (st.map && st.map.isMaze) {
+        const idx = p.ty * st.map.w + p.tx;
+        const t0 = st.map.l0[idx];
+        if (t0 === C.MTILE.CHEST) {
+          st.map.l0[idx] = C.MTILE.FLOOR;
+          this.game.audio.playSfx('chest');
+          this.game.vm.start(130);
+        } else if (t0 === C.MTILE.EXIT) {
+          if (st.curFloor < st.maxFloors) {
+            st.curFloor++;
+            this.game.mapEngine.generateMazeFloor();
+          } else {
+            // Cleared dungeon!
+            if (st.curDungeon === 3) {
+              this.game.vm.start(21);
+            } else if (st.curDungeon === 0) {
+              this.game.vm.start(63);
+            } else if (st.curDungeon === 6) {
+              this.game.vm.start(63);
+            } else {
+              this.game.vm.start(63);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  global.CombatEngine = CombatEngine;
+})(window);

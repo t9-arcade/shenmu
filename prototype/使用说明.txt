@@ -1,0 +1,74 @@
+【特殊请求】
+由于天翼软件超市的关闭，国产BREW游戏全线绝版。
+如果您仍然存有下载过国产BREW游戏的手机，并且还能够使用（无需UIM卡），而且也希望重温当年这些经典作品，请联系B站“阿拉雷叔”，我们共同努力，将这些绝版的作品导出，也算是保留一个时代的印记。
+阿拉雷在此拜谢！
+
+================================================
+【情况说明】
+感谢下载天翼BREW绝版游戏的资源包。
+本作是全球首次挖掘出国产BREW游戏的资源，其挖掘过程实数不易，由B站阿拉雷叔分享，想要寻找更多绝版BREW作品，敬请关注B站阿拉雷叔。
+游戏挖掘：B站阿拉雷叔 https://space.bilibili.com/454570522
+手机提供：B站夏殇城的风 https://space.bilibili.com/15894644
+各个游戏的版权由其版权所有公司所有，如有侵权，请联系我并提供响应证明材料，我将于24小时内删除。
+请勿删除本文件。转载请注明，谢谢！
+祝大家新年愉快！
+
+阿拉雷
+2023.10.29.
+
+【雷叔品游】系列节目
+1. 《寻龙》预告
+https://www.bilibili.com/video/BV1UW4y1W7uK
+2. 寻龙(上)：这两年来挖掘绝版天翼BREW神作的曲折经历 。《雷叔品游》第1期(上)
+https://www.bilibili.com/video/BV1d14y1E7Ax
+3. 寻龙(下)：尘封13年的绝版BREW神作终于重见天日！《雷叔品游》第1期(下)
+https://www.bilibili.com/video/BV1wP411T7Hc
+4. 求生(上)：又一款绝版天翼游戏重现于世！《雷叔品游》第2期(上)
+https://www.bilibili.com/video/BV17e4y1V7wv
+5. 求生(下)：两个世界的求“生”之路。《雷叔品游》第2期
+https://www.bilibili.com/video/BV1SG4y1D7WA
+6. 引玉：15年前功能机上的天花板级绝版动作游戏！《雷叔品游》第3期
+https://www.bilibili.com/video/BV1ZY4y1U7RS/
+7. 绝唱：功能机时代末期的独占RPG佳作，却仅有上部，成为绝唱！《雷叔品游》第4期
+https://www.bilibili.com/video/BV1vo4y1V72M
+8.童话：一款文曲星本土童话RPG，竟隐藏着让B站姥爷们都惊奇的秘密。《雷叔品游》第5期
+https://www.bilibili.com/video/BV1ss4y1i7hL
+9. 城见：丧尸围城鲜为人知的JAVA版，一个隐藏了14年的彩蛋，一个持续了4个月的项目。《雷叔品游》第6期
+https://www.bilibili.com/video/BV16C4y1G76r
+
+【绝版天翼BREW游戏】系列节目
+1. 有大波敌人正在靠近！绝版天翼BREW游戏《指环王之双塔奇兵》实机试玩演示
+https://www.bilibili.com/video/BV1mT41147vV
+2. 蹭仙剑名，绿杨过头，捧西游猪，瞎雷叔眼。绝版天翼BREW游戏《仙剑奇侠》试玩
+https://www.bilibili.com/video/BV1ed4y1f7V7
+3. 一款头部以下全部切除的游戏。绝版天翼BREW游戏《轩辕炼妖录》试玩
+https://www.bilibili.com/video/BV1Fo4y1M7p9
+4. 神魔异事录之掉线壶与疲劳妖。绝版天翼BREW游戏《轩辕剑之妖壶秘境》试玩
+https://www.bilibili.com/video/BV1a14y1D7Vw
+5. 辣妹为了容颜不老有多卷！绝版天翼BREW游戏《3D死亡之屋》试玩
+https://www.bilibili.com/video/BV1WW4y1X7rk
+6. 火力如果够，撒旦也挨揍！绝版天翼BREW游戏《3D地狱之门》试玩
+https://www.bilibili.com/video/BV1Eo4y1g7Dq
+7. 出场克死徐庶，连载30年未完结的童年神漫改编手游！绝版天翼BREW游戏《三国龙狼传》试玩
+https://www.bilibili.com/video/BV13m4y1q75n
+8. 【BREW解说】纯干货！BREW模拟器和虚拟机资源分享及使用教程
+https://www.bilibili.com/video/BV1ou411879z
+9. 【BREW无解说】《冤魂岛之夜》全流程（联合POPJIE）
+https://www.bilibili.com/video/BV1iV4y1y7D2
+10. 【BREW解说】（旧版）BREW模拟器的使用（怀旧屋一周年特别节目）
+https://www.bilibili.com/video/BV1ns4y1F7GE
+11. 【BREW解说】手游考古：轩辕炼妖录、死镇逃生、神兽...十多年前电信天翼手机上的绝版神作究竟出自谁手？
+https://www.bilibili.com/video/BV1uh411N7ap
+12. 【干货】天翼BREW游戏资源及模拟器分享
+https://www.bilibili.com/read/cv24570393/
+
+
+================================================
+【使用说明】
+1. 请先在手机上安装Melange.apk，并给予相应的权限；
+2. 将MelangeBREW文件夹拷贝到手机根目录下；
+3. 启动Melange，忽略警告，用屏幕下方的虚拟键盘操作
+
+注1：本游戏资源的原始分辨率为176*220，但可以自适屏；模拟器默认以240*320的分辨率启动。雷叔已在sys文件夹下添加设置文本breConfig.toml，可以以176*220分辨率启动，如需240*320，请自行修改或者直接删除breConfig.toml。
+
+注2： 模拟器不支持声音播放，故而没有声音，请等待模拟器作者修复更新。

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>神墓 — PC 重构版 (BREW → HTML5)</title>
+  <link rel="stylesheet" href="style.css?v=8" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="title-group">
+        <h1>神墓</h1>
+        <span class="subtitle">BREW 176×220 / 240×320 原生 HTML5 重构版</span>
+      </div>
+      <div class="toolbar">
+        <button data-scale="2">2x</button>
+        <button data-scale="3">3x</button>
+        <button data-scale="fit">自适应</button>
+        <button id="btnMute">🔊 静音</button>
+        <button id="btnVPad">虚拟键盘</button>
+        <button id="btnFullscreen">全屏</button>
+        <button id="btnEditLayout" class="mobile-only">排布</button>
+        <button id="btnResetLayout" class="mobile-only hidden">重置</button>
+        <button id="btnSave">保存</button>
+        <button id="btnExportSave">导出 s</button>
+        <button id="btnImportSave">导入 s</button>
+        <button id="btnSampleSave" class="hidden">载入示例存档</button>
+        <input type="file" id="inputImportSave" hidden />
+      </div>
+    </header>
+
+    <main class="stage">
+      <section id="playArea" class="play-area">
+        <div id="vpadLeft" class="vpad-wing vpad-left hidden">
+          <div class="vpad-drag-handle" aria-hidden="true"><span class="drag-icon">✥</span><span>拖动</span></div>
+          <div class="dpad">
+            <button data-action="nw">↖</button>
+            <button data-action="up">↑</button>
+            <button data-action="ne">↗</button>
+            <button data-action="left">←</button>
+            <button data-action="ok" class="ok">OK</button>
+            <button data-action="right">→</button>
+            <button data-action="sw">↙</button>
+            <button data-action="down">↓</button>
+            <button data-action="se">↘</button>
+          </div>
+        </div>
+
+        <div id="canvasStage" class="canvas-stage">
+          <canvas id="gameCanvas" width="240" height="320"></canvas>
+          <div id="loadingOverlay" class="loading">正在初始化...</div>
+        </div>
+
+        <div id="vpadRight" class="vpad-wing vpad-right hidden">
+          <div class="vpad-drag-handle" aria-hidden="true"><span class="drag-icon">✥</span><span>拖动</span></div>
+          <div class="vactions">
+            <button data-action="cancel" class="wide">菜单/返回</button>
+            <button data-action="map">地图</button>
+            <button data-action="ok" class="ok-btn">攻击/确定</button>
+            <button data-action="skill1" class="skill-btn is-unavailable" data-skill-idx="0" aria-disabled="true"><span class="sk-key">1</span><span class="sk-name">微步</span></button>
+            <button data-action="skill2" class="skill-btn is-unavailable" data-skill-idx="1" aria-disabled="true"><span class="sk-key">2</span><span class="sk-name">拈花</span></button>
+            <button data-action="skill3" class="skill-btn is-unavailable" data-skill-idx="2" aria-disabled="true"><span class="sk-key">3</span><span class="sk-name">狂斩</span></button>
+            <button data-action="skill4" class="skill-btn is-unavailable" data-skill-idx="3" aria-disabled="true"><span class="sk-key">4</span><span class="sk-name">玄奘</span></button>
+            <button data-action="skill5" class="skill-btn is-unavailable" data-skill-idx="4" aria-disabled="true"><span class="sk-key">5</span><span class="sk-name">舍命</span></button>
+            <button data-action="skill6" class="skill-btn is-unavailable" data-skill-idx="5" aria-disabled="true"><span class="sk-key">6</span><span class="sk-name">如来</span></button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="card">
+          <h2>操作说明</h2>
+          <ul>
+            <li><b>移动</b>：方向键 / WASD / 小键盘 1-9（8方向）</li>
+            <li><b>斜向移动</b>：Q/E/Z/C 或小键盘 7/9/1/3</li>
+            <li><b>攻击 / 对话 / 确认</b>：Enter / Space / 小键盘 5</li>
+            <li><b>菜单 / 返回 / 取消</b>：Esc / Backspace / X / <b>鼠标右键</b> / <b>双指轻点（触屏）</b></li>
+            <li><b>小地图</b>：Tab / M</li>
+            <li><b>快捷技能</b>：数字键 1 ~ 6</li>
+            <li><b>鼠标左键</b>：点击格子自动寻路（遇到剧情/伤害/按键自动打断）；菜单悬停吸附高亮，滚轮翻页</li>
+            <li><b>手机端</b>：自动显示虚拟键盘（横屏放两侧黑边，竖屏放画面下方，不遮挡画面）</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2>存档兼容</h2>
+          <p>支持浏览器自动存档（<code>localStorage</code>），并完全兼容原版 BREW 536 字节二进制存档文件 <code>s</code> 的导入与导出。</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="src/constants.js?v=3"></script>
+  <script src="src/sf2.js?v=1"></script>
+  <script src="src/audio.js?v=4"></script>
+  <script src="src/state.js?v=3"></script>
+  <script src="src/renderer.js?v=4"></script>
+  <script src="src/map_engine.js?v=3"></script>
+  <script src="src/script_vm.js?v=5"></script>
+  <script src="src/combat.js?v=3"></script>
+  <script src="src/scenes.js?v=5"></script>
+  <script src="src/main.js?v=12"></script>
+</body>
+</html>

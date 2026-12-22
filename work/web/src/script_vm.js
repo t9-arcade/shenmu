@@ -1,0 +1,587 @@
+// 《神墓》 Web/HTML5 Port — Exact 43-opcode SC Bytecode VM (eg.mod:0x066c4)
+(function (global) {
+  'use strict';
+  const C = global.ShenmuConst;
+
+  class ScriptVM {
+    constructor(game) {
+      this.game = game;
+      this.state = game.state;
+      this.regs = new Int32Array(16);
+      this.strRegs = new Array(16).fill('');
+      this.scriptId = -1;
+      this.insts = [];
+      this.pc = 0;
+      this.running = false;
+      this.waitTimer = 0;
+
+      // Active UI overlays owned by VM
+      this.dialog = null; // { speaker, pages: string[], pageIdx, style, scrollY, scrollMax }
+      this.choice = null; // { options: string[], selected, dstReg }
+    }
+
+    isBusy() {
+      return this.running || this.dialog !== null || this.choice !== null;
+    }
+
+    start(scriptId, onDone) {
+      const sc = this.state.data.scripts[scriptId];
+      if (!sc || !sc.insts.length) {
+        if (onDone) onDone();
+        return;
+      }
+      this.scriptId = scriptId;
+      this.insts = sc.insts;
+      this.pc = 0;
+      this.running = true;
+      this.waitTimer = 0;
+      this.dialog = null;
+      this.choice = null;
+      this.onDone = onDone || null;
+      this.step();
+    }
+
+    stop() {
+      this.running = false;
+      this.dialog = null;
+      this.choice = null;
+      this.waitTimer = 0;
+    }
+
+    val(arg) {
+      if (!arg) return 0;
+      if (arg[0] === 1) {
+        const idx = arg[1];
+        return idx >= 0 && idx < this.regs.length ? this.regs[idx] : 0;
+      }
+      return arg[1];
+    }
+
+    setReg(arg, value) {
+      if (!arg) return;
+      const idx = arg[1];
+      if (idx >= 0 && idx < this.regs.length) {
+        this.regs[idx] = value | 0;
+      }
+    }
+
+    setRegIndirect(arg, value) {
+      if (!arg) return;
+      const idx = arg[0] === 1 ? this.val(arg) : arg[1];
+      if (idx >= 0 && idx < this.regs.length) {
+        this.regs[idx] = value | 0;
+      }
+    }
+
+    interpolateText(raw) {
+      let s = String(raw);
+      s = s.replace(/%R(\d+)/g, (_, n) => {
+        const idx = parseInt(n, 10);
+        return idx >= 0 && idx < this.regs.length ? String(this.regs[idx]) : '0';
+      });
+      s = s.replace(/%S(\d+)/g, (_, n) => {
+        const idx = parseInt(n, 10);
+        return idx >= 0 && idx < this.strRegs.length ? String(this.strRegs[idx] || '') : '';
+      });
+      return s;
+    }
+
+    splitPages(raw) {
+      const s = this.interpolateText(raw);
+      const parts = s.split(/(?:%f|\f|%p)/).map((p) => p.replace(/^[\r\n]+/, '').replace(/[\r\n]+$/, ''));
+      const nonEmpty = parts.filter((p) => p.length > 0);
+      if (!nonEmpty.length) return [''];
+      const r = this.game && this.game.renderer;
+      if (!r || !r.paginateRichText) return nonEmpty;
+      const out = [];
+      for (const seg of nonEmpty) {
+        const subPages = r.paginateRichText(seg, C.SCREEN_W - 36, '11px "Microsoft YaHei", SimSun, sans-serif', 4);
+        for (const pg of subPages) out.push(pg);
+      }
+      return out.length ? out : [''];
+    }
+
+    update() {
+      if (this.dialog && this.dialog.style === 5) {
+        this.dialog.scrollY += 0.9;
+        if (this.dialog.scrollMax > 0 && this.dialog.scrollY > this.dialog.scrollMax + 10) {
+          this.dialog = null;
+          this.step();
+        }
+        return;
+      }
+      if (this.waitTimer > 0) {
+        this.waitTimer--;
+        if (this.waitTimer === 0 && this.running && !this.dialog && !this.choice) {
+          this.step();
+        }
+        return;
+      }
+      if (this.running && !this.dialog && !this.choice) {
+        this.step();
+      }
+    }
+
+    handleAction(action) {
+      if (this.dialog) {
+        if (action === 'ok' || action === 'cancel') {
+          this.game.audio.playSfx('select');
+          if (this.dialog.style === 5) {
+            this.dialog = null;
+            this.step();
+            return true;
+          }
+          if (this.dialog.pageIdx + 1 < this.dialog.pages.length) {
+            this.dialog.pageIdx++;
+          } else {
+            this.dialog = null;
+            this.step();
+          }
+          return true;
+        }
+        return true;
+      }
+      if (this.choice) {
+        if (action === 'up') {
+          this.choice.selected = (this.choice.selected - 1 + this.choice.options.length) % this.choice.options.length;
+          this.game.audio.playSfx('select');
+          return true;
+        }
+        if (action === 'down') {
+          this.choice.selected = (this.choice.selected + 1) % this.choice.options.length;
+          this.game.audio.playSfx('select');
+          return true;
+        }
+        if (action === 'ok') {
+          const picked = this.choice.selected;
+          const dst = this.choice.dstArg;
+          this.choice = null;
+          this.game.audio.playSfx('select');
+          this.setReg(dst, picked);
+          this.step();
+          return true;
+        }
+        if (action === 'cancel') {
+          const dst = this.choice.dstArg;
+          const cancelVal = this.choice.style === 2 ? this.choice.options.length - 1 : -1;
+          this.choice = null;
+          this.game.audio.playSfx('select');
+          this.setReg(dst, cancelVal);
+          this.step();
+          return true;
+        }
+        return true;
+      }
+      return false;
+    }
+
+    step() {
+      let guard = 0;
+      while (this.running && !this.dialog && !this.choice && this.waitTimer === 0) {
+        if (++guard > 2000) {
+          console.warn('Script VM step guard tripped in script', this.scriptId, 'pc', this.pc);
+          this.running = false;
+          break;
+        }
+        if (this.pc < 0 || this.pc >= this.insts.length) {
+          this.running = false;
+          break;
+        }
+        const [op, args] = this.insts[this.pc];
+        const st = this.state;
+
+        switch (op) {
+          case 0x00: // ADD a, b, dst
+            this.setReg(args[2], this.val(args[0]) + this.val(args[1]));
+            this.pc++;
+            break;
+          case 0x01: // SUB a, b, dst
+            this.setReg(args[2], this.val(args[0]) - this.val(args[1]));
+            this.pc++;
+            break;
+          case 0x02: // MUL a, b, dst
+            this.setReg(args[2], this.val(args[0]) * this.val(args[1]));
+            this.pc++;
+            break;
+          case 0x03: { // DIV a, b, dst
+            const b = this.val(args[1]);
+            this.setReg(args[2], b === 0 ? 0 : Math.trunc(this.val(args[0]) / b));
+            this.pc++;
+            break;
+          }
+          case 0x04: // JEQ a, b, target
+            if (this.val(args[0]) === this.val(args[1])) {
+              this.pc = this.val(args[2]);
+            } else {
+              this.pc++;
+            }
+            break;
+          case 0x05: { // CMP a, b, dst
+            const a = this.val(args[0]);
+            const b = this.val(args[1]);
+            this.setReg(args[2], a > b ? 1 : (a === b ? 0 : -1));
+            this.pc++;
+            break;
+          }
+          case 0x64: // GET_TIME dst
+            this.setReg(args[0], Date.now() & 0x7fffffff);
+            this.pc++;
+            break;
+          case 0x67: // WAIT ticks
+            this.waitTimer = Math.max(1, this.val(args[0]));
+            this.pc++;
+            return;
+          case 0x68: // JMP target
+            this.pc = this.val(args[0]);
+            break;
+          case 0x69: // END
+            this.running = false;
+            break;
+          case 0xc8: { // DIALOG text, speaker_npc_id, style
+            const raw = args[0] && args[0][0] === 0x10 ? args[0][1] : '';
+            const speakerId = this.val(args[1]);
+            const style = this.val(args[2]);
+            const speakerInfo = speakerId >= 0 ? st.getDbNpc(speakerId) : null;
+            const speaker = speakerInfo ? speakerInfo.name : '';
+            if (style === 5) {
+              this.dialog = {
+                speaker: '',
+                pages: [this.interpolateText(raw)],
+                pageIdx: 0,
+                style: 5,
+                scrollY: 0,
+                scrollMax: 0,
+              };
+            } else {
+              const pages = this.splitPages(raw);
+              this.dialog = {
+                speaker,
+                pages,
+                pageIdx: 0,
+                style,
+                scrollY: 0,
+                scrollMax: 0,
+              };
+            }
+            this.pc++;
+            return;
+          }
+          case 0xc9: { // GET_STAT npc_id, stat_idx, dst_reg
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            const si = this.val(args[1]);
+            const v = ent && si >= 0 && si < 26 ? ent.stats[si] : 0;
+            this.setReg(args[2], v);
+            this.pc++;
+            break;
+          }
+          case 0xca: { // HAS_ITEM item_id, dst_reg, unused
+            const itemId = this.val(args[0]);
+            const qty = st.getItemQty(itemId);
+            this.setRegIndirect(args[1], qty);
+            this.pc++;
+            break;
+          }
+          case 0xcb: { // GET_FLAG flag_idx, dst_reg
+            const fi = this.val(args[0]);
+            const v = fi >= 0 && fi < st.flags.length ? st.flags[fi] : 0;
+            this.setRegIndirect(args[1], v);
+            this.pc++;
+            break;
+          }
+          case 0xcc: { // SET_STAT npc_id, stat_idx, val
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            const si = this.val(args[1]);
+            const v = this.val(args[2]);
+            if (ent && si >= 0 && si < 26) {
+              ent.stats[si] = v;
+              if (ent === st.player && (si === C.STAT.WEAPON_ATK || si === C.STAT.ARMOR_DEF || si === C.STAT.STRENGTH || si === C.STAT.STAMINA || si === C.STAT.LEVEL)) {
+                st.recalcStats();
+              }
+            }
+            this.pc++;
+            break;
+          }
+          case 0xcd: { // ADD_STAT npc_id, stat_idx, delta
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            const si = this.val(args[1]);
+            const delta = this.val(args[2]);
+            if (ent && si >= 0 && si < 26) {
+              ent.stats[si] += delta;
+              if (ent === st.player) {
+                if (si === C.STAT.HP) {
+                  ent.stats[si] = Math.max(0, Math.min(ent.stats[C.STAT.MAX_HP], ent.stats[si]));
+                } else if (si === C.STAT.HUNGER) {
+                  ent.stats[si] = Math.max(0, Math.min(100, ent.stats[si]));
+                }
+              }
+            }
+            this.pc++;
+            break;
+          }
+          case 0xce: // ADD_ITEM item_id, qty
+            st.addItem(this.val(args[0]), this.val(args[1]));
+            this.pc++;
+            break;
+          case 0xcf: // REMOVE_ITEM item_id, qty
+            st.removeItem(this.val(args[0]), this.val(args[1]));
+            this.pc++;
+            break;
+          case 0xd0: { // LOAD_MAP map_id
+            const mapId = this.val(args[0]);
+            this.game.mapEngine.loadOverworldMap(mapId);
+            this.pc++;
+            break;
+          }
+          case 0xd1: { // SPAWN_NPC npc_id, tx, ty
+            const npcId = this.val(args[0]);
+            const tx = this.val(args[1]);
+            const ty = this.val(args[2]);
+            st.spawnEntity(npcId, tx, ty);
+            this.pc++;
+            break;
+          }
+          case 0xd2: { // MOVE_NPC npc_id, dir, steps
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            const dir = this.val(args[1]) & 7;
+            const steps = Math.max(1, Math.min(10, Math.round(this.val(args[2]) / 4) || 1));
+            if (ent && st.map) {
+              ent.dir = dir;
+              const nx = ent.tx + C.DIR_DX[dir] * (steps > 0 ? 1 : 0);
+              const ny = ent.ty + C.DIR_DY[dir] * (steps > 0 ? 1 : 0);
+              if (nx >= 0 && ny >= 0 && nx < st.map.w && ny < st.map.h) {
+                if (st.map.l2[ny * st.map.w + nx] === 0) {
+                  this.game.mapEngine.moveEntity(ent, nx, ny);
+                }
+              }
+            }
+            this.pc++;
+            break;
+          }
+          case 0xd3: { // SET_DIR npc_id, dir
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            if (ent) ent.dir = this.val(args[1]) & 7;
+            this.pc++;
+            break;
+          }
+          case 0xd4: { // SET_ANIM npc_id, anim_id
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            if (ent) ent.animId = this.val(args[1]);
+            this.pc++;
+            break;
+          }
+          case 0xd5: { // PLAY_EFFECT npc_id, eff_id, duration
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            if (ent) {
+              ent.effectId = this.val(args[1]);
+              ent.effectTimer = Math.max(10, this.val(args[2]) * 2);
+            }
+            this.pc++;
+            break;
+          }
+          case 0xd7: { // GET_GAME_VAR var_idx, dst_reg
+            const vIdx = this.val(args[0]);
+            let out = 0;
+            if (vIdx === 0) out = st.scene;
+            else if (vIdx === 1) out = st.curDungeon;
+            else if (vIdx === 2) out = st.curFloor;
+            this.setRegIndirect(args[1], out);
+            this.pc++;
+            break;
+          }
+          case 0xd8: { // SET_FLAG flag_idx, value
+            const fi = this.val(args[0]);
+            if (fi >= 0 && fi < st.flags.length) {
+              st.flags[fi] = this.val(args[1]);
+            }
+            this.pc++;
+            break;
+          }
+          case 0xd9: { // CHOICE options_str, dst_reg, style
+            // Guard script[0]'s dummy op_d9(-1, -1, -1)
+            if (!args[0] || args[0][0] !== 0x10) {
+              this.pc++;
+              break;
+            }
+            const raw = this.interpolateText(args[0][1]);
+            const options = raw.split(/(?:%f|\f)/).map((s) => s.trim()).filter((s) => s.length > 0);
+            if (options.length === 0) {
+              this.setReg(args[1], 0);
+              this.pc++;
+              break;
+            }
+            this.choice = { options, selected: 0, dstArg: args[1], style: this.val(args[2]) };
+            this.pc++;
+            return;
+          }
+          case 0xdc: { // GET_ITEM_NAME item_id, dst_str_reg
+            const item = st.getDbItem(this.val(args[0]));
+            const sr = args[1] ? args[1][1] : 0;
+            if (sr >= 0 && sr < this.strRegs.length) {
+              this.strRegs[sr] = item ? item.name : '';
+            }
+            this.pc++;
+            break;
+          }
+          case 0xdd: // REMOVE_NPC npc_id
+            st.removeEntityByNpcId(this.val(args[0]));
+            this.pc++;
+            break;
+          case 0xde: { // CHANGE_SCENE state_id
+            const target = this.val(args[0]);
+            this.pc++;
+            this.game.scenes.changeScene(target, true);
+            break;
+          }
+          case 0xdf: { // RAND max_val, dst_reg
+            const m = Math.max(1, this.val(args[0]));
+            this.setReg(args[1], Math.floor(Math.random() * m));
+            this.pc++;
+            break;
+          }
+          case 0xe2: { // CALL_SCRIPT script_id (chaining/jump)
+            const nextId = this.val(args[0]);
+            const sc = st.data.scripts[nextId];
+            if (sc && sc.insts.length) {
+              this.scriptId = nextId;
+              this.insts = sc.insts;
+              this.pc = 0;
+            } else {
+              this.running = false;
+            }
+            break;
+          }
+          case 0xe4: { // SET_GAME_VAR var_idx, value
+            const vi = this.val(args[0]);
+            const v = this.val(args[1]);
+            if (vi === 0) st.curSceneState = v;
+            else if (vi === 1) st.curDungeon = v;
+            else if (vi === 2) st.curFloor = v;
+            this.pc++;
+            break;
+          }
+          case 0xe5: // SHOP_ADD_ITEM item_id, qty
+            st.addItemToList(st.shopStock, this.val(args[0]), this.val(args[1]));
+            this.pc++;
+            break;
+          case 0xe6: // CLEAR_NPCS
+            st.clearNpcs();
+            this.pc++;
+            break;
+          case 0xe7: { // GET_ITEM_SELL_PRICE item_id, dst_reg
+            const item = st.getDbItem(this.val(args[0]));
+            this.setReg(args[1], item ? item.sellPrice : 0);
+            this.pc++;
+            break;
+          }
+          case 0xe8: { // LEARN_SKILL skill_id, level
+            const sid = this.val(args[0]);
+            const lv = this.val(args[1]);
+            if (sid >= 0 && sid < 6 && st.skills[sid].level <= 0) {
+              st.skills[sid].level = Math.max(1, lv);
+            }
+            this.pc++;
+            break;
+          }
+          case 0xe9: { // TELEPORT_NPC npc_id, tx, ty
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            const tx = this.val(args[1]);
+            const ty = this.val(args[2]);
+            if (ent) {
+              if (tx < 0 || ty < 0) {
+                ent.tx = tx;
+                ent.ty = ty;
+              } else {
+                this.game.mapEngine.moveEntity(ent, tx, ty);
+              }
+            }
+            this.pc++;
+            break;
+          }
+          case 0xea: { // GET_POS npc_id, dst_x, dst_y
+            const ent = st.findEntityByNpcId(this.val(args[0]));
+            this.setReg(args[1], ent ? ent.tx : 0);
+            this.setReg(args[2], ent ? ent.ty : 0);
+            this.pc++;
+            break;
+          }
+          case 0xeb: { // LAMP_SEARCH dst_reg (eg.mod:0x17084)
+            const res = this.doLampSearch();
+            this.setRegIndirect(args[0], res);
+            this.pc++;
+            break;
+          }
+          case 0xec: // SHOW_BG img_id
+            st.bgImageId = this.val(args[0]);
+            this.pc++;
+            break;
+          case 0xed: { // GET_DEVICE_STR dst_str_reg
+            const sr = args[0] ? args[0][1] : 0;
+            if (sr >= 0 && sr < this.strRegs.length) {
+              this.strRegs[sr] = 'HTML5 (移植自 BREW V1.0.90086)';
+            }
+            this.pc++;
+            break;
+          }
+          case 0xee: { // PLAY_BGM sound_id, loop
+            const sndId = this.val(args[0]);
+            const loop = this.val(args[1]) !== 0;
+            st.bgmId = sndId;
+            if (sndId < 0) this.game.audio.stop();
+            else this.game.audio.play(sndId, loop);
+            this.pc++;
+            break;
+          }
+          default:
+            console.warn('Unhandled SC opcode 0x' + op.toString(16), args);
+            this.pc++;
+            break;
+        }
+      }
+
+      if (!this.running && !this.dialog && !this.choice) {
+        const cb = this.onDone;
+        this.onDone = null;
+        if (cb) cb();
+      }
+    }
+
+    doLampSearch() {
+      const st = this.state;
+      // Only works in 村外 (map_id 3)
+      if (st.scene !== C.SCENE.TOWN || st.curMapId !== 3 || !st.map) return -1;
+      const now = new Date();
+      const todayCode = (now.getMonth() + 1) * 210 + now.getDate() * 7 + now.getDay();
+      if (st.hiddenTombDate === todayCode && st.packedHiddenTomb === -2) return -2;
+
+      if (st.hiddenTombDate !== todayCode || st.hiddenTombX < 0) {
+        st.hiddenTombDate = todayCode;
+        st.packedHiddenTomb = todayCode;
+        // Pick a random walkable tile on Map 3
+        for (let tries = 0; tries < 200; tries++) {
+          const rx = 1 + Math.floor(Math.random() * (st.map.w - 2));
+          const ry = 2 + Math.floor(Math.random() * (st.map.h - 4));
+          if (st.map.l2[ry * st.map.w + rx] === 0) {
+            st.hiddenTombX = rx;
+            st.hiddenTombY = ry;
+            break;
+          }
+        }
+      }
+      const dx = st.hiddenTombX - st.player.tx;
+      const dy = st.hiddenTombY - st.player.ty;
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+        // Mark today cleared and signal entry
+        st.packedHiddenTomb = -2;
+        return 8;
+      }
+      const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
+      const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
+      for (let d = 0; d < 8; d++) {
+        if (C.DIR_DX[d] === sx && C.DIR_DY[d] === sy) return d;
+      }
+      return 0;
+    }
+  }
+
+  global.ScriptVM = ScriptVM;
+})(window);

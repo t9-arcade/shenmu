@@ -1,0 +1,498 @@
+{
+  "images": [
+    {
+      "id": 0,
+      "name": "0.tmp",
+      "w": 64,
+      "h": 96,
+      "transparentPixels": 0
+    },
+    {
+      "id": 1,
+      "name": "1.tmp",
+      "w": 64,
+      "h": 96,
+      "transparentPixels": 1976
+    },
+    {
+      "id": 2,
+      "name": "2.tmp",
+      "w": 64,
+      "h": 96,
+      "transparentPixels": 0
+    },
+    {
+      "id": 3,
+      "name": "3.tmp",
+      "w": 64,
+      "h": 96,
+      "transparentPixels": 0
+    },
+    {
+      "id": 4,
+      "name": "4.tmp",
+      "w": 64,
+      "h": 96,
+      "transparentPixels": 0
+    },
+    {
+      "id": 5,
+      "name": "5.tmp",
+      "w": 128,
+      "h": 16,
+      "transparentPixels": 0
+    },
+    {
+      "id": 6,
+      "name": "6.tmp",
+      "w": 64,
+      "h": 8,
+      "transparentPixels": 12
+    },
+    {
+      "id": 7,
+      "name": "7.tmp",
+      "w": 55,
+      "h": 8,
+      "transparentPixels": 0
+    },
+    {
+      "id": 8,
+      "name": "8.tmp",
+      "w": 55,
+      "h": 8,
+      "transparentPixels": 0
+    },
+    {
+      "id": 9,
+      "name": "9.tmp",
+      "w": 24,
+      "h": 6,
+      "transparentPixels": 52
+    },
+    {
+      "id": 10,
+      "name": "10.tmp",
+      "w": 131,
+      "h": 177,
+      "transparentPixels": 10368
+    },
+    {
+      "id": 11,
+      "name": "11.tmp",
+      "w": 80,
+      "h": 120,
+      "transparentPixels": 5192
+    },
+    {
+      "id": 12,
+      "name": "12.tmp",
+      "w": 32,
+      "h": 8,
+      "transparentPixels": 72
+    },
+    {
+      "id": 13,
+      "name": "13.tmp",
+      "w": 131,
+      "h": 126,
+      "transparentPixels": 7964
+    },
+    {
+      "id": 14,
+      "name": "14.tmp",
+      "w": 150,
+      "h": 30,
+      "transparentPixels": 2720
+    },
+    {
+      "id": 15,
+      "name": "15.tmp",
+      "w": 228,
+      "h": 91,
+      "transparentPixels": 12351
+    },
+    {
+      "id": 16,
+      "name": "16.tmp",
+      "w": 74,
+      "h": 76,
+      "transparentPixels": 2272
+    },
+    {
+      "id": 17,
+      "name": "17.tmp",
+      "w": 74,
+      "h": 76,
+      "transparentPixels": 2272
+    },
+    {
+      "id": 18,
+      "name": "18.tmp",
+      "w": 80,
+      "h": 120,
+      "transparentPixels": 4963
+    },
+    {
+      "id": 19,
+      "name": "19.tmp",
+      "w": 80,
+      "h": 120,
+      "transparentPixels": 4850
+    },
+    {
+      "id": 20,
+      "name": "20.tmp",
+      "w": 80,
+      "h": 120,
+      "transparentPixels": 5424
+    },
+    {
+      "id": 21,
+      "name": "21.tmp",
+      "w": 80,
+      "h": 120,
+      "transparentPixels": 5467
+    },
+    {
+      "id": 22,
+      "name": "22.tmp",
+      "w": 166,
+      "h": 146,
+      "transparentPixels": 12957
+    },
+    {
+      "id": 23,
+      "name": "23.tmp",
+      "w": 55,
+      "h": 23,
+      "transparentPixels": 690
+    },
+    {
+      "id": 24,
+      "name": "24.tmp",
+      "w": 206,
+      "h": 182,
+      "transparentPixels": 23080
+    },
+    {
+      "id": 25,
+      "name": "25.tmp",
+      "w": 176,
+      "h": 141,
+      "transparentPixels": 15614
+    },
+    {
+      "id": 26,
+      "name": "26.tmp",
+      "w": 228,
+      "h": 91,
+      "transparentPixels": 12351
+    },
+    {
+      "id": 27,
+      "name": "27.tmp",
+      "w": 228,
+      "h": 91,
+      "transparentPixels": 12351
+    },
+    {
+      "id": 28,
+      "name": "28.tmp",
+      "w": 80,
+      "h": 120,
+      "transparentPixels": 5090
+    },
+    {
+      "id": 29,
+      "name": "29.tmp",
+      "w": 120,
+      "h": 117,
+      "transparentPixels": 5426
+    },
+    {
+      "id": 30,
+      "name": "30.tmp",
+      "w": 251,
+      "h": 136,
+      "transparentPixels": 18609
+    },
+    {
+      "id": 31,
+      "name": "31.tmp",
+      "w": 48,
+      "h": 128,
+      "transparentPixels": 2113
+    },
+    {
+      "id": 32,
+      "name": "32.tmp",
+      "w": 46,
+      "h": 108,
+      "transparentPixels": 1560
+    },
+    {
+      "id": 33,
+      "name": "33.tmp",
+      "w": 80,
+      "h": 120,
+      "transparentPixels": 5616
+    },
+    {
+      "id": 34,
+      "name": "34.tmp",
+      "w": 128,
+      "h": 128,
+      "transparentPixels": 1169
+    },
+    {
+      "id": 35,
+      "name": "35.tmp",
+      "w": 240,
+      "h": 320,
+      "transparentPixels": 0
+    },
+    {
+      "id": 36,
+      "name": "36.tmp",
+      "w": 240,
+      "h": 232,
+      "transparentPixels": 0
+    },
+    {
+      "id": 37,
+      "name": "37.tmp",
+      "w": 14,
+      "h": 213,
+      "transparentPixels": 0
+    },
+    {
+      "id": 38,
+      "name": "38.tmp",
+      "w": 24,
+      "h": 6,
+      "transparentPixels": 52
+    },
+    {
+      "id": 39,
+      "name": "39.tmp",
+      "w": 24,
+      "h": 6,
+      "transparentPixels": 52
+    },
+    {
+      "id": 40,
+      "name": "40.tmp",
+      "w": 17,
+      "h": 19,
+      "transparentPixels": 32
+    },
+    {
+      "id": 41,
+      "name": "41.tmp",
+      "w": 64,
+      "h": 64,
+      "transparentPixels": 256
+    },
+    {
+      "id": 42,
+      "name": "42.tmp",
+      "w": 120,
+      "h": 117,
+      "transparentPixels": 5426
+    },
+    {
+      "id": 43,
+      "name": "43.tmp",
+      "w": 32,
+      "h": 25,
+      "transparentPixels": 354
+    },
+    {
+      "id": 44,
+      "name": "44.tmp",
+      "w": 16,
+      "h": 16,
+      "transparentPixels": 195
+    },
+    {
+      "id": 45,
+      "name": "45.tmp",
+      "w": 64,
+      "h": 96,
+      "transparentPixels": 0
+    },
+    {
+      "id": 46,
+      "name": "46.tmp",
+      "w": 64,
+      "h": 96,
+      "transparentPixels": 0
+    },
+    {
+      "id": 47,
+      "name": "47.tmp",
+      "w": 240,
+      "h": 320,
+      "transparentPixels": 0
+    },
+    {
+      "id": 48,
+      "name": "48.tmp",
+      "w": 240,
+      "h": 320,
+      "transparentPixels": 0
+    },
+    {
+      "id": 49,
+      "name": "49.tmp",
+      "w": 88,
+      "h": 55,
+      "transparentPixels": 0
+    },
+    {
+      "id": 50,
+      "name": "50.tmp",
+      "w": 30,
+      "h": 29,
+      "transparentPixels": 0
+    },
+    {
+      "id": 51,
+      "name": "51.tmp",
+      "w": 96,
+      "h": 16,
+      "transparentPixels": 468
+    },
+    {
+      "id": 52,
+      "name": "52.tmp",
+      "w": 32,
+      "h": 16,
+      "transparentPixels": 8
+    }
+  ],
+  "sounds": [
+    {
+      "id": 0,
+      "name": "0.tmp",
+      "size": 14648
+    },
+    {
+      "id": 1,
+      "name": "1.tmp",
+      "size": 6020
+    },
+    {
+      "id": 2,
+      "name": "2.tmp",
+      "size": 8819
+    },
+    {
+      "id": 3,
+      "name": "3.tmp",
+      "size": 7174
+    },
+    {
+      "id": 4,
+      "name": "4.tmp",
+      "size": 8489
+    },
+    {
+      "id": 5,
+      "name": "5.tmp",
+      "size": 9079
+    },
+    {
+      "id": 6,
+      "name": "6.tmp",
+      "size": 6865
+    },
+    {
+      "id": 7,
+      "name": "7.tmp",
+      "size": 7472
+    },
+    {
+      "id": 8,
+      "name": "8.tmp",
+      "size": 7872
+    },
+    {
+      "id": 9,
+      "name": "9.tmp",
+      "size": 7227
+    },
+    {
+      "id": 10,
+      "name": "10.tmp",
+      "size": 16690
+    },
+    {
+      "id": 11,
+      "name": "11.tmp",
+      "size": 5500
+    }
+  ],
+  "dbTables": {
+    "dbitem": 71,
+    "dbmap": 7,
+    "dbmaze": 70,
+    "dbnpc": 24,
+    "dbsi": 26,
+    "dbskill": 6,
+    "dbstr": 28,
+    "dbconfig": 2
+  },
+  "mapCount": 9,
+  "sprCount": 16,
+  "sprPartFlags": [
+    0
+  ],
+  "scriptCount": 139,
+  "opcodes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    100,
+    103,
+    104,
+    105,
+    200,
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    208,
+    209,
+    210,
+    211,
+    212,
+    213,
+    215,
+    216,
+    217,
+    220,
+    221,
+    222,
+    223,
+    226,
+    228,
+    229,
+    230,
+    231,
+    232,
+    233,
+    234,
+    235,
+    236,
+    237,
+    238
+  ]
+}

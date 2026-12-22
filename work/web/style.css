@@ -1,0 +1,668 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: radial-gradient(circle at top, #201726 0%, #0d0a12 70%);
+  color: #efe5cf;
+  font-family: "Microsoft YaHei", "PingFang SC", SimSun, sans-serif;
+  min-height: 100vh;
+}
+
+.shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: rgba(24, 18, 30, 0.9);
+  border: 1px solid rgba(212, 175, 95, 0.4);
+  border-radius: 8px;
+}
+
+.title-group h1 {
+  font-size: 20px;
+  color: #ffd97d;
+  letter-spacing: 3px;
+}
+
+.subtitle {
+  font-size: 12px;
+  color: #b7a98d;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button {
+  background: #2b2133;
+  color: #f4e9d0;
+  border: 1px solid rgba(212, 175, 95, 0.45);
+  border-radius: 5px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+button:hover {
+  background: #3d2e47;
+  border-color: #ffd97d;
+}
+
+.stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 20px;
+}
+
+/* Desktop play-area: canvas on top spanning 2 cols, vpad wings side-by-side below */
+.play-area {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  justify-items: center;
+  align-items: center;
+  gap: 12px;
+}
+
+.canvas-stage {
+  position: relative;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#gameCanvas {
+  background: #000;
+  border: 2px solid #d4af5f;
+  border-radius: 6px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+  display: block;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 6, 12, 0.9);
+  color: #ffd97d;
+  font-size: 14px;
+  border-radius: 6px;
+}
+
+.sidebar {
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  background: rgba(24, 18, 30, 0.88);
+  border: 1px solid rgba(212, 175, 95, 0.35);
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.card h2 {
+  font-size: 14px;
+  color: #ffd97d;
+  margin-bottom: 8px;
+}
+
+.card ul {
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.9;
+  color: #d9ccb0;
+}
+
+.card p {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #d9ccb0;
+}
+
+.card code {
+  background: rgba(0, 0, 0, 0.4);
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: #ffe58f;
+}
+
+.vpad-wing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 15, 26, 0.92);
+  border: 1px solid rgba(212, 175, 95, 0.4);
+  border-radius: 10px;
+  padding: 10px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vpad-wing.hidden {
+  display: none !important;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.mobile-only {
+  display: none;
+}
+
+#btnEditLayout.active {
+  background: #5c4318;
+  border-color: #ffd97d;
+  color: #ffe58f;
+}
+
+.vpad-drag-handle {
+  display: none;
+}
+
+.vpad-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.vpad-right {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.vpad-wing button {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vpad-wing button:active,
+.vpad-wing button.active {
+  background: #5c4318;
+  border-color: #ffd97d;
+}
+
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 42px);
+  grid-template-rows: repeat(3, 42px);
+  gap: 5px;
+}
+
+.dpad button {
+  font-size: 16px;
+  padding: 0;
+  border-radius: 7px;
+}
+
+.dpad .ok {
+  background: #5c4318;
+  color: #ffe58f;
+  font-weight: bold;
+  font-size: 12px;
+}
+
+.vactions {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  grid-auto-rows: 38px;
+  gap: 5px;
+}
+
+.vactions button {
+  padding: 0 4px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.vactions .wide {
+  grid-column: span 2;
+  font-size: 11px;
+}
+
+.vactions .ok-btn {
+  grid-column: span 3;
+  background: #5c4318;
+  color: #ffe58f;
+  font-weight: bold;
+}
+
+.vactions .skill-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: #ffe58f;
+  border-color: rgba(212, 175, 95, 0.65);
+  background: #31253a;
+}
+
+.vactions .skill-btn .sk-key {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font-size: 8px;
+  line-height: 1;
+  color: #b7a98d;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.vactions .skill-btn .sk-name {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.vactions .skill-btn.is-unavailable,
+.vactions .skill-btn.is-unavailable:hover,
+.vactions .skill-btn.is-unavailable:active {
+  background: #17151c;
+  border-color: rgba(150, 145, 160, 0.2);
+  color: #6c6874;
+  opacity: 0.52;
+}
+
+.vactions .skill-btn.is-unavailable .sk-key {
+  color: #5c5864;
+}
+
+/* ==================== Mobile Full-Viewport Non-Occluding Layout ==================== */
+html.is-mobile {
+  height: var(--app-h, 100dvh);
+  max-height: var(--app-h, 100dvh);
+  overflow: hidden;
+  background: #000;
+}
+
+body.is-mobile {
+  background: #000;
+  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  min-height: 0 !important;
+  height: var(--app-h, 100dvh);
+  max-height: var(--app-h, 100dvh);
+}
+
+body.is-mobile .shell {
+  max-width: none;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  background: #000;
+}
+
+body.is-mobile .topbar {
+  border-radius: 0;
+  border: none;
+  border-bottom: 1px solid rgba(212, 175, 95, 0.25);
+  background: #0c0a12;
+  padding: 4px 8px;
+  padding-top: max(4px, env(safe-area-inset-top));
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+body.is-mobile .title-group h1 {
+  font-size: 14px;
+  letter-spacing: 2px;
+}
+
+body.is-mobile .subtitle,
+body.is-mobile [data-scale],
+body.is-mobile .sidebar {
+  display: none !important;
+}
+
+body.is-mobile .toolbar {
+  gap: 4px;
+}
+
+body.is-mobile .toolbar button {
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+body.is-mobile .stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  background: #000;
+}
+
+body.is-mobile #gameCanvas {
+  border-width: 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Mobile LANDSCAPE: black wings on left & right hold virtual pads cleanly */
+body.is-mobile.orientation-landscape .play-area {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 2px max(6px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  background: #000;
+}
+
+body.is-mobile.orientation-landscape .canvas-stage {
+  grid-column: 2;
+  grid-row: 1;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.is-mobile .mobile-only {
+  display: inline-block;
+}
+
+body.is-mobile .canvas-stage {
+  z-index: 1;
+}
+
+body.is-mobile .vpad-wing {
+  position: relative;
+  z-index: 30;
+  pointer-events: auto;
+  background: rgba(14, 10, 22, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  border: 1px solid rgba(212, 175, 95, 0.42);
+}
+
+body.is-mobile .vpad-wing button {
+  background: rgba(36, 28, 48, 0.62);
+}
+
+body.is-mobile .dpad .ok,
+body.is-mobile .vactions .ok-btn {
+  background: rgba(92, 67, 24, 0.72);
+}
+
+body.is-mobile .vactions .skill-btn:not(.is-unavailable) {
+  background: rgba(49, 37, 58, 0.68);
+}
+
+body.is-mobile .vactions .skill-btn.is-unavailable,
+body.is-mobile .vactions .skill-btn.is-unavailable:hover,
+body.is-mobile .vactions .skill-btn.is-unavailable:active {
+  background: rgba(22, 19, 28, 0.42);
+}
+
+body.is-mobile .vpad-wing.vpad-floating {
+  position: fixed !important;
+  z-index: 30;
+  width: auto !important;
+  height: auto !important;
+  margin: 0;
+}
+
+body.is-mobile.vpad-editing .vpad-wing {
+  flex-direction: column;
+  gap: 4px;
+  border: 1.5px dashed #ffd97d;
+  box-shadow: 0 0 12px rgba(255, 217, 125, 0.3);
+  cursor: move;
+  touch-action: none;
+}
+
+body.is-mobile.vpad-editing .vpad-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(92, 67, 24, 0.82);
+  color: #ffe58f;
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1.2;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.is-mobile.vpad-editing .vpad-wing button {
+  pointer-events: none;
+}
+
+body.is-mobile.orientation-landscape .vpad-left {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 8px;
+}
+
+body.is-mobile.orientation-landscape .vpad-right {
+  grid-column: 3;
+  grid-row: 1;
+  padding: 8px;
+}
+
+body.is-mobile.orientation-landscape .dpad {
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+}
+
+body.is-mobile.orientation-landscape .vactions {
+  grid-template-columns: repeat(3, 44px);
+  grid-auto-rows: 40px;
+}
+
+/* Mobile PORTRAIT: canvas stacked strictly above virtual pad wings */
+body.is-mobile.orientation-portrait .play-area {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 4px 8px max(8px, env(safe-area-inset-bottom));
+  background: #000;
+}
+
+body.is-mobile.orientation-portrait .canvas-stage {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.is-mobile.orientation-portrait .vpad-left {
+  grid-column: 1;
+  grid-row: 2;
+  width: 100%;
+  padding: 6px;
+}
+
+body.is-mobile.orientation-portrait .vpad-right {
+  grid-column: 2;
+  grid-row: 2;
+  width: 100%;
+  padding: 6px;
+}
+
+body.is-mobile.orientation-portrait .dpad {
+  grid-template-columns: repeat(3, 42px);
+  grid-template-rows: repeat(3, 40px);
+  gap: 4px;
+}
+
+body.is-mobile.orientation-portrait .vactions {
+  grid-template-columns: repeat(3, 42px);
+  grid-auto-rows: 36px;
+  gap: 4px;
+}
+
+/* Compact breakpoints for short Android Chrome landscape viewports */
+@media (max-height: 360px) {
+  body.is-mobile.orientation-landscape .topbar {
+    padding: 2px 6px;
+    padding-top: max(2px, env(safe-area-inset-top));
+    gap: 4px;
+  }
+
+  body.is-mobile.orientation-landscape .title-group h1 {
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+
+  body.is-mobile.orientation-landscape .toolbar button {
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  body.is-mobile.orientation-landscape .vpad-left,
+  body.is-mobile.orientation-landscape .vpad-right {
+    padding: 5px;
+  }
+
+  body.is-mobile.orientation-landscape .dpad {
+    grid-template-columns: repeat(3, 38px);
+    grid-template-rows: repeat(3, 38px);
+    gap: 4px;
+  }
+
+  body.is-mobile.orientation-landscape .vactions {
+    grid-template-columns: repeat(3, 40px);
+    grid-auto-rows: 34px;
+    gap: 4px;
+  }
+
+  body.is-mobile.orientation-landscape .vactions .skill-btn .sk-name {
+    font-size: 10px;
+  }
+}
+
+@media (max-height: 300px) {
+  body.is-mobile.orientation-landscape .dpad {
+    grid-template-columns: repeat(3, 34px);
+    grid-template-rows: repeat(3, 34px);
+    gap: 3px;
+  }
+
+  body.is-mobile.orientation-landscape .vactions {
+    grid-template-columns: repeat(3, 36px);
+    grid-auto-rows: 30px;
+    gap: 3px;
+  }
+
+  body.is-mobile.orientation-landscape .vactions .skill-btn .sk-key {
+    font-size: 7px;
+  }
+
+  body.is-mobile.orientation-landscape .vactions .skill-btn .sk-name {
+    font-size: 9px;
+  }
+}
+
+/* ==================== Desktop Fullscreen Mode ==================== */
+html.is-fullscreen:not(.is-mobile) {
+  background: #000;
+  overflow: hidden;
+  height: 100vh;
+  height: 100dvh;
+}
+
+body.is-fullscreen:not(.is-mobile) {
+  background: #000;
+  overflow: hidden;
+  min-height: 0;
+  height: 100vh;
+  height: 100dvh;
+}
+
+body.is-fullscreen:not(.is-mobile) .shell {
+  max-width: none;
+  height: 100%;
+  padding: 8px;
+  gap: 8px;
+}
+
+body.is-fullscreen:not(.is-mobile) .topbar {
+  padding: 6px 12px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+body.is-fullscreen:not(.is-mobile) .subtitle,
+body.is-fullscreen:not(.is-mobile) [data-scale],
+body.is-fullscreen:not(.is-mobile) .sidebar {
+  display: none;
+}
+
+body.is-fullscreen:not(.is-mobile) .stage {
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+body.is-fullscreen:not(.is-mobile) .play-area {
+  height: 100%;
+  max-height: 100%;
+}

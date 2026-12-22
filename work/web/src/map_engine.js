@@ -1,0 +1,429 @@
+// 《神墓》 Web/HTML5 Port — Map Loader & Procedural Maze Generator (CMP0 / dbmaze)
+(function (global) {
+  'use strict';
+  const C = global.ShenmuConst;
+
+  class MapEngine {
+    constructor(game) {
+      this.game = game;
+      this.state = game.state;
+    }
+
+    loadOverworldMap(mapId) {
+      const st = this.state;
+      if (mapId === -2) {
+        st.map = null;
+        st.curMapId = -2;
+        return;
+      }
+      const dbmapRows = st.data.db.dbmap.data;
+      const row = dbmapRows.find((r) => r[0] === mapId);
+      if (!row) {
+        console.warn('dbmap missing mapId', mapId);
+        return;
+      }
+      const [, mapDataIdx, tilesetImgIdx] = row;
+      const src = st.data.maps[mapDataIdx];
+      if (!src) return;
+      st.curMapId = mapId;
+      st.map = {
+        w: src.w,
+        h: src.h,
+        l0: new Uint8Array(src.l0),
+        l1: new Uint8Array(src.l1),
+        l2: new Uint8Array(src.l2),
+        tilesetId: tilesetImgIdx,
+        isMaze: false,
+        rooms: [],
+      };
+      // Reset player occupancy
+      if (st.player.tx >= 0 && st.player.ty >= 0 && st.player.tx < src.w && st.player.ty < src.h) {
+        st.map.l2[st.player.ty * src.w + st.player.tx] = 100;
+      }
+    }
+
+    moveEntity(ent, nx, ny) {
+      const map = this.state.map;
+      if (!map) {
+        ent.tx = nx;
+        ent.ty = ny;
+        return;
+      }
+      if (ent.tx >= 0 && ent.ty >= 0 && ent.tx < map.w && ent.ty < map.h) {
+        const oldIdx = ent.ty * map.w + ent.tx;
+        if (map.l2[oldIdx] === 100 + ent.idx) {
+          map.l2[oldIdx] = 0;
+        }
+      }
+      ent.tx = nx;
+      ent.ty = ny;
+      if (nx >= 0 && ny >= 0 && nx < map.w && ny < map.h) {
+        map.l2[ny * map.w + nx] = 100 + ent.idx;
+      }
+    }
+
+    isWalkable(tx, ty) {
+      const map = this.state.map;
+      if (!map || tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return false;
+      return map.l2[ty * map.w + tx] === 0;
+    }
+
+    isInRoom(tx, ty) {
+      const map = this.state.map;
+      if (!map || !map.rooms.length) return false;
+      for (const r of map.rooms) {
+        if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) return true;
+      }
+      return false;
+    }
+
+    // 8-direction A* pathfinding on current map (returns array of { x, y } excluding start)
+    findPath(sx, sy, gx, gy, allowGoalOccupied = false) {
+      const map = this.state.map;
+      if (!map) return [];
+      const w = map.w;
+      const h = map.h;
+      if (gx < 0 || gy < 0 || gx >= w || gy >= h) return [];
+      if (sx === gx && sy === gy) return [];
+      const goalIdx = gy * w + gx;
+      if (!allowGoalOccupied && map.l2[goalIdx] !== 0) return [];
+
+      const total = w * h;
+      const gScore = new Int32Array(total);
+      gScore.fill(1e9);
+      const closed = new Uint8Array(total);
+      const cameFrom = new Int32Array(total);
+      cameFrom.fill(-1);
+
+      const heuristic = (x, y) => {
+        const dx = Math.abs(gx - x);
+        const dy = Math.abs(gy - y);
+        return Math.min(dx, dy) * 14 + Math.abs(dx - dy) * 10;
+      };
+
+      const startIdx = sy * w + sx;
+      gScore[startIdx] = 0;
+      const open = [{ idx: startIdx, x: sx, y: sy, f: heuristic(sx, sy) }];
+      let expansions = 0;
+
+      while (open.length > 0 && expansions++ < 4000) {
+        // Pick lowest f score node
+        let bestI = 0;
+        for (let i = 1; i < open.length; i++) {
+          if (open[i].f < open[bestI].f) bestI = i;
+        }
+        const cur = open.splice(bestI, 1)[0];
+        if (closed[cur.idx]) continue;
+        closed[cur.idx] = 1;
+
+        if (cur.idx === goalIdx) {
+          const path = [];
+          let p = cur.idx;
+          while (p !== -1 && p !== startIdx) {
+            path.push({ x: p % w, y: Math.trunc(p / w) });
+            p = cameFrom[p];
+          }
+          path.reverse();
+          return path;
+        }
+
+        for (let d = 0; d < 8; d++) {
+          const nx = cur.x + C.DIR_DX[d];
+          const ny = cur.y + C.DIR_DY[d];
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          if (closed[nIdx]) continue;
+          const isGoal = nIdx === goalIdx;
+          if (map.l2[nIdx] !== 0 && !(isGoal && allowGoalOccupied)) continue;
+
+          // Avoid cutting tightly across two blocking corners on diagonals
+          if (C.DIR_DX[d] !== 0 && C.DIR_DY[d] !== 0) {
+            const adj1 = map.l2[cur.y * w + nx];
+            const adj2 = map.l2[ny * w + cur.x];
+            if (adj1 !== 0 && adj2 !== 0) continue;
+          }
+
+          const stepCost = (C.DIR_DX[d] !== 0 && C.DIR_DY[d] !== 0) ? 14 : 10;
+          const tentative = gScore[cur.idx] + stepCost;
+          if (tentative < gScore[nIdx]) {
+            cameFrom[nIdx] = cur.idx;
+            gScore[nIdx] = tentative;
+            open.push({ idx: nIdx, x: nx, y: ny, f: tentative + heuristic(nx, ny) });
+          }
+        }
+      }
+      return [];
+    }
+
+    randInt(n) {
+      return Math.floor(Math.random() * n);
+    }
+
+    // Procedural Maze Generator matching eg.mod:0x0b0a4 / 0x02a00 / 0x023b4
+    generateMazeFloor() {
+      const st = this.state;
+      const dungeon = st.curDungeon;
+      const floor = Math.max(1, st.curFloor || 1);
+      const pLv = Math.max(1, st.player.stats[C.STAT.LEVEL] || 1);
+
+      let maxFloors;
+      if (dungeon === 6) {
+        maxFloors = 1 + this.randInt(Math.max(1, Math.trunc(pLv / 2)));
+      } else {
+        maxFloors = C.DUNGEON_MAX_FLOORS[dungeon] || 1;
+        if (st.flags[0] === 12 && dungeon === 4) maxFloors = Math.max(1, maxFloors - 1);
+      }
+      st.maxFloors = maxFloors;
+
+      const baseDiff = dungeon === 6
+        ? 5 + this.randInt(16)
+        : (C.DUNGEON_BASE_DIFF[dungeon] || 10);
+      st.baseDiff = baseDiff;
+
+      const size = Math.min(35, 15 + (floor + dungeon * 2) * 2);
+      const n = size * size;
+      const l0 = new Uint8Array(n);
+      const l1 = new Uint8Array(n);
+      const l2 = new Uint8Array(n);
+      // Fill with solid wall
+      l0.fill(C.MTILE.WALL_SOLID);
+      l2.fill(1);
+
+      // Carve rectangular rooms
+      const targetRooms = Math.max(4, Math.min(10, 4 + Math.trunc((size - 15) / 3)));
+      const rooms = [];
+      for (let attempt = 0; attempt < 80 && rooms.length < targetRooms; attempt++) {
+        const rw = 4 + this.randInt(4);
+        const rh = 4 + this.randInt(4);
+        const rx = 1 + this.randInt(size - rw - 2);
+        const ry = 1 + this.randInt(size - rh - 2);
+        // Check overlap with 1-tile padding
+        let overlaps = false;
+        for (const r of rooms) {
+          if (rx < r.x + r.w + 1 && rx + rw + 1 > r.x && ry < r.y + r.h + 1 && ry + rh + 1 > r.y) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (overlaps) continue;
+        rooms.push({ x: rx, y: ry, w: rw, h: rh, cx: rx + Math.trunc(rw / 2), cy: ry + Math.trunc(rh / 2) });
+        for (let y = ry; y < ry + rh; y++) {
+          for (let x = rx; x < rx + rw; x++) {
+            l0[y * size + x] = C.MTILE.FLOOR;
+            l2[y * size + x] = 0;
+          }
+        }
+      }
+      if (rooms.length === 0) {
+        const rx = 2, ry = 2, rw = size - 4, rh = size - 4;
+        rooms.push({ x: rx, y: ry, w: rw, h: rh, cx: Math.trunc(size / 2), cy: Math.trunc(size / 2) });
+        for (let y = ry; y < ry + rh; y++) {
+          for (let x = rx; x < rx + rw; x++) {
+            l0[y * size + x] = C.MTILE.FLOOR;
+            l2[y * size + x] = 0;
+          }
+        }
+      }
+
+      // Connect consecutive room centers with L-shaped corridors
+      const carve = (x, y) => {
+        if (x <= 0 || y <= 0 || x >= size - 1 || y >= size - 1) return;
+        l0[y * size + x] = C.MTILE.FLOOR;
+        l2[y * size + x] = 0;
+      };
+      for (let i = 1; i < rooms.length; i++) {
+        let x = rooms[i - 1].cx;
+        let y = rooms[i - 1].cy;
+        const tx = rooms[i].cx;
+        const ty = rooms[i].cy;
+        while (x !== tx) {
+          carve(x, y);
+          x += x < tx ? 1 : -1;
+        }
+        while (y !== ty) {
+          carve(x, y);
+          y += y < ty ? 1 : -1;
+        }
+        carve(tx, ty);
+      }
+
+      // Subtle decorative floor variation & wall face auto-tiling
+      const isFloor = (x, y) => x >= 0 && y >= 0 && x < size && y < size && l2[y * size + x] === 0;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const i = y * size + x;
+          if (l2[i] === 0) {
+            if (this.randInt(18) === 0) l0[i] = C.MTILE.FLOOR_ALT;
+            else l0[i] = C.MTILE.FLOOR;
+          } else {
+            // Simple wall cliff tile below wall tops (row 2 = index 6..8, row 4 = 18 solid)
+            const s = isFloor(x, y + 1);
+            const n_ = isFloor(x, y - 1);
+            const w = isFloor(x - 1, y);
+            const e = isFloor(x + 1, y);
+            if (s && !w && !e) l0[i] = 6;       // front wall cliff
+            else if (s && e) l0[i] = 7;
+            else if (s && w) l0[i] = 5;
+            else if (n_ && !w && !e) l0[i] = 14;
+            else if (e && !s && !n_) l0[i] = 12;
+            else if (w && !s && !n_) l0[i] = 9;
+            else l0[i] = C.MTILE.WALL_SOLID;
+          }
+        }
+      }
+
+      st.map = {
+        w: size,
+        h: size,
+        l0,
+        l1,
+        l2,
+        tilesetId: C.DUNGEON_TILESETS[dungeon] !== undefined ? C.DUNGEON_TILESETS[dungeon] : 4,
+        isMaze: true,
+        rooms,
+      };
+      st.clearNpcs();
+
+      // Helper to pick a random empty walkable tile
+      const pickFloorTile = (avoidPlayer = true) => {
+        for (let tries = 0; tries < 500; tries++) {
+          const tx = 1 + this.randInt(size - 2);
+          const ty = 1 + this.randInt(size - 2);
+          const i = ty * size + tx;
+          if (l2[i] !== 0) continue;
+          if (l0[i] !== C.MTILE.FLOOR && l0[i] !== C.MTILE.FLOOR_ALT) continue;
+          if (avoidPlayer && tx === st.player.tx && ty === st.player.ty) continue;
+          return [tx, ty];
+        }
+        return [rooms[0].cx, rooms[0].cy];
+      };
+
+      // Place player start in first room
+      const [px, py] = [rooms[0].cx, rooms[0].cy];
+      st.player.tx = px;
+      st.player.ty = py;
+      l2[py * size + px] = 100;
+
+      // Place exit tile (0x17) in farthest room (unless dungeon 5 floor 7 boss room)
+      const isFinalBossFloor = dungeon === 5 && floor === 7;
+      if (!isFinalBossFloor) {
+        const lastRoom = rooms[rooms.length - 1];
+        const ex = lastRoom.cx;
+        const ey = lastRoom.cy;
+        if (ex !== px || ey !== py) {
+          l0[ey * size + ex] = C.MTILE.EXIT;
+        } else {
+          const [ex2, ey2] = pickFloorTile(true);
+          l0[ey2 * size + ex2] = C.MTILE.EXIT;
+        }
+      }
+
+      // Populate enemies & chests (matching eg.mod:0x023b4)
+      if (dungeon === 6) {
+        for (let i = 0; i < 5; i++) {
+          let npcId = 10 + this.randInt(10);
+          if (C.BOSS_NPC_IDS.has(npcId)) npcId = 10;
+          const [mx, my] = pickFloorTile(true);
+          this.spawnMazeMonster(npcId, mx, my, pLv, baseDiff, floor, false);
+        }
+        for (let i = 0; i < 5; i++) {
+          const [cx, cy] = pickFloorTile(true);
+          l0[cy * size + cx] = C.MTILE.CHEST;
+        }
+      } else {
+        const rows = st.data.db.dbmaze.data.filter((r) => r[1] === dungeon && r[2] === floor);
+        for (const r of rows) {
+          const [, , , isItem, entityOrItemId, count] = r;
+          for (let c = 0; c < count; c++) {
+            const [tx, ty] = pickFloorTile(true);
+            if (isItem === 1) {
+              l0[ty * size + tx] = C.MTILE.CHEST;
+            } else {
+              const isBoss = C.BOSS_NPC_IDS.has(entityOrItemId);
+              this.spawnMazeMonster(entityOrItemId, tx, ty, pLv, baseDiff, floor, isBoss);
+            }
+          }
+        }
+      }
+
+      // Clear player active combat buffs reset (keep long-term? original keeps buffs, just clears target)
+      st.player.buffs[C.BUFF.LURE] = 0;
+
+      // Play dungeon BGM (eg.mod:0x0b31c)
+      if (dungeon === 0 || dungeon === 1) this.game.audio.play(3, true);
+      else if (dungeon === 2 || dungeon === 3) this.game.audio.play(4, true);
+      else if (dungeon === 4) {
+        this.game.audio.play(5, true);
+        if (floor === 6) {
+          this.game.vm.start(23);
+        }
+      } else if (dungeon === 5) {
+        this.game.audio.play(6, true);
+        if (floor === 7) {
+          this.game.vm.start(73);
+        }
+      } else {
+        this.game.audio.play(4, true);
+      }
+
+      st.addToast(`进入 ${st.getCurrentAreaName()}`);
+    }
+
+    spawnMazeMonster(npcId, tx, ty, pLv, baseDiff, floor, isBoss) {
+      const st = this.state;
+      const ent = st.spawnEntity(npcId, tx, ty);
+      ent.dir = this.randInt(8);
+      if (isBoss) {
+        const hp = pLv * (baseDiff + 20);
+        ent.stats[C.STAT.HP] = hp;
+        ent.stats[C.STAT.MAX_HP] = hp;
+        ent.stats[C.STAT.ATK] =
+          Math.trunc((baseDiff * floor) / 10) +
+          pLv * 4 +
+          Math.trunc((baseDiff * baseDiff * floor) / 100);
+        ent.stats[C.STAT.DEF] = Math.trunc((baseDiff * floor) / 10) + pLv;
+        ent.stats[C.STAT.EXP] = Math.trunc((pLv * baseDiff) / 10) + floor * 3;
+        ent.stats[C.STAT.RANGE_MASK] = 16; // ranged boss
+      } else {
+        const r = 8 + this.randInt(5); // 80%..120%
+        const hp = r * pLv;
+        ent.stats[C.STAT.HP] = hp;
+        ent.stats[C.STAT.MAX_HP] = hp;
+        ent.stats[C.STAT.ATK] = Math.trunc(
+          (r * (Math.trunc((baseDiff * floor) / 10) + pLv * 4)) / 10
+        );
+        ent.stats[C.STAT.DEF] = Math.trunc(
+          (r * (Math.trunc((baseDiff * floor) / 10) + pLv)) / 10
+        );
+        ent.stats[C.STAT.EXP] = Math.trunc(
+          (r * (Math.trunc((pLv * baseDiff) / 10) + floor)) / 10
+        );
+        ent.stats[C.STAT.RANGE_MASK] = 0;
+      }
+      return ent;
+    }
+
+    initTreasureRoom() {
+      const st = this.state;
+      this.loadOverworldMap(4); // 10x10 treasure map
+      const tiles = C.TREASURE_TILES.slice();
+      // Shuffle 7 tile effects: 0=safe, 1=safe, 2=warp, 3=damage, 4=damage, 5=treasure, 6=exit
+      const effects = [0, 1, 2, 3, 4, 5, 6];
+      for (let i = effects.length - 1; i > 0; i--) {
+        const j = this.randInt(i + 1);
+        [effects[i], effects[j]] = [effects[j], effects[i]];
+      }
+      const effectMap = {};
+      for (let i = 0; i < tiles.length; i++) effectMap[tiles[i]] = effects[i];
+      st.treasure = { effectMap, revealed: {} };
+      st.player.tx = 5;
+      st.player.ty = 5;
+      st.player.dir = 4;
+      st.clearNpcs();
+      if (st.map) st.map.l2[5 * st.map.w + 5] = 100;
+      this.game.vm.start(78);
+    }
+  }
+
+  global.MapEngine = MapEngine;
+})(window);
