@@ -91,14 +91,15 @@
 
     splitPages(raw) {
       const s = this.interpolateText(raw);
-      const parts = s.split(/(?:%f|\f|%p)/).map((p) => p.replace(/^[\r\n]+/, '').replace(/[\r\n]+$/, ''));
+      // Split on %f/%F/\f and bare %p/%P (preserving %pNN/%PNN pause tags for parseRichText to strip cleanly)
+      const parts = s.split(/(?:%[fF]|\f|%[pP](?!\d))/).map((p) => p.replace(/^[\r\n]+/, '').replace(/[\r\n]+$/, ''));
       const nonEmpty = parts.filter((p) => p.length > 0);
       if (!nonEmpty.length) return [''];
       const r = this.game && this.game.renderer;
       if (!r || !r.paginateRichText) return nonEmpty;
       const out = [];
       for (const seg of nonEmpty) {
-        const subPages = r.paginateRichText(seg, C.SCREEN_W - 36, '11px "Microsoft YaHei", SimSun, sans-serif', 4);
+        const subPages = r.paginateRichText(seg, C.SCREEN_W - 40, '11px "Microsoft YaHei", SimSun, sans-serif', 4);
         for (const pg of subPages) out.push(pg);
       }
       return out.length ? out : [''];
@@ -425,7 +426,7 @@
               break;
             }
             const raw = this.interpolateText(args[0][1]);
-            const options = raw.split(/(?:%f|\f)/).map((s) => s.trim()).filter((s) => s.length > 0);
+            const options = raw.split(/(?:%[fF]|\f)/).map((s) => s.trim()).filter((s) => s.length > 0);
             if (options.length === 0) {
               this.setReg(args[1], 0);
               this.pc++;

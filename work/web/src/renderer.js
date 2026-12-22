@@ -129,13 +129,6 @@
         }
       }
 
-      for (let ty = y0; ty <= y1; ty++) {
-        for (let tx = x0; tx <= x1; tx++) {
-          const t1 = map.l1[ty * map.w + tx];
-          if (t1 > 0) this.drawTile(tileset, t1, tx * C.TILE_SIZE + ox, ty * C.TILE_SIZE + oy);
-        }
-      }
-
       const sorted = state.entities
         .filter((e) => e.alive)
         .slice()
@@ -143,6 +136,14 @@
 
       for (const ent of sorted) {
         this.drawEntityPixels(state, ent, ox, oy);
+      }
+
+      // Overhead layer (roofs, tree canopies, upper walls) draws above entities
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          const t1 = map.l1[ty * map.w + tx];
+          if (t1 > 0) this.drawTile(tileset, t1, tx * C.TILE_SIZE + ox, ty * C.TILE_SIZE + oy);
+        }
       }
     }
 
@@ -459,7 +460,7 @@
         }
         if (raw[i] === '%' && i + 1 < raw.length) {
           const ch = raw[i + 1];
-          if (ch === 'n') {
+          if (ch === 'n' || ch === 'N') {
             lines.push([]);
             i += 2;
             continue;
@@ -472,11 +473,11 @@
               continue;
             }
           }
-          if (ch === 'P' && i + 3 < raw.length) {
+          if ((ch === 'P' || ch === 'p') && i + 3 < raw.length && /^\d{2}$/.test(raw.slice(i + 2, i + 4))) {
             i += 4;
             continue;
           }
-          if (ch === 'p' || ch === 'f') {
+          if (ch === 'p' || ch === 'P' || ch === 'f' || ch === 'F') {
             i += 2;
             continue;
           }
@@ -524,7 +525,7 @@
       return out;
     }
 
-    paginateRichText(raw, maxWidthPx = C.SCREEN_W - 36, font = '11px "Microsoft YaHei", SimSun, sans-serif', maxLines = 4) {
+    paginateRichText(raw, maxWidthPx = C.SCREEN_W - 40, font = '11px "Microsoft YaHei", SimSun, sans-serif', maxLines = 4) {
       const wrapped = this.wrapRichLines(this.parseRichText(String(raw)), maxWidthPx, font);
       if (!wrapped.length) return [[[]]];
       const pages = [];
@@ -565,7 +566,7 @@
       const bw = C.SCREEN_W - 16;
       const lines = Array.isArray(textOrLines)
         ? textOrLines
-        : this.wrapRichLines(this.parseRichText(String(textOrLines)), bw - 20, font);
+        : this.wrapRichLines(this.parseRichText(String(textOrLines)), bw - 24, font);
       const bh = lines.length > 4 ? 22 + lines.length * 16 : 86;
       const by = style === 1 || style === 3 ? 116 : C.SCREEN_H - bh - 12;
 
