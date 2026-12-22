@@ -20,6 +20,7 @@ python work\tools\serve.py 18080 --bind 0.0.0.0
 
 - 已附带 `work/web/web.config`，自动配置默认文档 `index.html` 与所需 MIME 类型（`.sf2` / `.bin` → `application/octet-stream`、`.mid` → `audio/midi`、`.json` → `application/json`）。
 - 在 IIS 上使用本机目录时，确认站点/应用程序池对 `work/web/` 具有读取与执行权限（已授予 `IIS_IUSRS` 与 `IUSR` 的 `(OI)(CI)(RX)`；若使用自定义应用程序池遇 `401.3`，请再授予 `IIS AppPool\<池名>`）。
+- **GitHub Pages 在线部署**：已配置 `.github/workflows/pages.yml`（仅发布 `work/web/`）。在仓库 **Settings → Pages → Source** 中选择 **GitHub Actions**，推送到 `main` 或 `master` 后即可自动部署在线游玩。
 
 ## 操作说明
 
