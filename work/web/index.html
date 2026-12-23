@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>神墓 — PC 重构版 (BREW → HTML5)</title>
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <div class="shell">
@@ -71,8 +71,11 @@
         <div id="vpadRight" class="vpad-wing vpad-right hidden">
           <div class="vpad-drag-handle" aria-hidden="true"><span class="drag-icon">✥</span><span>拖动</span></div>
           <div class="vactions">
-            <button data-action="cancel" class="wide">菜单/返回</button>
+            <button type="button" class="qitem-btn is-empty" data-qslot="0" aria-label="快捷物品1"></button>
+            <button type="button" class="qitem-btn is-empty" data-qslot="1" aria-label="快捷物品2"></button>
+            <button type="button" class="qitem-btn is-empty" data-qslot="2" aria-label="快捷物品3"></button>
             <button data-action="map">地图</button>
+            <button data-action="cancel" class="wide">菜单/返回</button>
             <button data-action="ok" class="ok-btn">攻击/确定</button>
             <button data-action="skill1" class="skill-btn is-unavailable" data-skill-idx="0" aria-disabled="true"><span class="sk-key">1</span><span class="sk-name">微步</span></button>
             <button data-action="skill2" class="skill-btn is-unavailable" data-skill-idx="1" aria-disabled="true"><span class="sk-key">2</span><span class="sk-name">拈花</span></button>
@@ -106,6 +109,16 @@
     </main>
   </div>
 
+  <div id="qitemPicker" class="qitem-picker hidden" role="dialog" aria-modal="true" aria-label="选择快捷物品">
+    <div class="qitem-picker-card">
+      <div class="qitem-picker-head">
+        <span id="qitemPickerTitle">选择快捷物品</span>
+        <button type="button" id="qitemPickerClose" class="qitem-picker-close" aria-label="关闭">×</button>
+      </div>
+      <div id="qitemPickerList" class="qitem-picker-list"></div>
+    </div>
+  </div>
+
   <script src="src/constants.js?v=6"></script>
   <script src="src/sf2.js?v=1"></script>
   <script src="src/audio.js?v=4"></script>
@@ -115,6 +128,6 @@
   <script src="src/script_vm.js?v=17"></script>
   <script src="src/combat.js?v=15"></script>
   <script src="src/scenes.js?v=18"></script>
-  <script src="src/main.js?v=19"></script>
+  <script src="src/main.js?v=21"></script>
 </body>
 </html>

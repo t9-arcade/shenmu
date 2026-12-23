@@ -27,6 +27,10 @@
       this.repeatTimer = null;
       this.repeatInterval = null;
       this.skillBtns = [];
+      this.qitemBtns = [];
+      this.quickItems = this.loadQuickItems();
+      this.activeQitemSlot = -1;
+      this._qitemSig = '';
       this.lastSkillStateKey = '';
       this.layoutEditMode = false;
       this.vpadLayouts = this.loadVpadLayouts();
@@ -234,6 +238,7 @@
         if (this.statusEl) this.statusEl.style.display = 'none';
         this.scenes.changeScene(C.SCENE.TITLE);
         this.syncSkillButtons();
+        this.syncQuickItemButtons();
         this.running = true;
         this.loop();
       } catch (err) {
@@ -646,6 +651,258 @@
       if (this.renderer) this.renderer.syncDisplaySize();
     }
 
+
+    loadQuickItems() {
+      try {
+        const raw = localStorage.getItem('shenmu_quick_items_v1');
+        if (!raw) return [null, null, null];
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr)) return [null, null, null];
+        return [0, 1, 2].map((i) => (Number.isInteger(arr[i]) && arr[i] > 0 ? arr[i] : null));
+      } catch (e) {
+        return [null, null, null];
+      }
+    }
+
+    saveQuickItems() {
+      try {
+        localStorage.setItem('shenmu_quick_items_v1', JSON.stringify(this.quickItems));
+      } catch (e) {}
+    }
+
+    getQuickItemLabel(item) {
+      if (!item) return '';
+      const map = {
+        1: '草药',
+        2: '太虚',
+        3: '还阳',
+        4: '画饼',
+        5: '馒头',
+        6: '聚元',
+        7: '大力',
+        8: '太极',
+        9: '招魂',
+        10: '神力',
+        11: '烈焰',
+        13: '古灯',
+        14: '幸运',
+        15: '色子',
+        16: '傀儡',
+        17: '鬼画',
+        18: '小药',
+        19: '大药',
+        20: '低传',
+        21: '中传',
+        22: '高传',
+        25: '雪传',
+        70: '救急',
+      };
+      if (map[item.id]) return map[item.id];
+      return String(item.name || '').slice(0, 2);
+    }
+
+    isUsableQuickItem(item) {
+      if (!item || item.id <= 0) return false;
+      if (item.flags === 7 || item.flags === 11) return false;
+      const specialIds = new Set([11, 13, 15, 18, 19, 20, 21, 22, 25, 70]);
+      return item.scriptId > 0 || specialIds.has(item.id);
+    }
+
+    bindQuickItemButtons() {
+      this.qitemBtns = Array.from(document.querySelectorAll('.vactions .qitem-btn'));
+      this.qitemBtns.forEach((btn) => {
+        const slot = Number(btn.dataset.qslot);
+        let timer = null;
+        let longPressed = false;
+        let activePointerId = null;
+
+        const clearHold = () => {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+        };
+
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          btn.blur();
+          activePointerId = e.pointerId;
+          longPressed = false;
+          clearHold();
+          timer = setTimeout(() => {
+            timer = null;
+            longPressed = true;
+            if (navigator.vibrate) {
+              try { navigator.vibrate(15); } catch (_) {}
+            }
+            this.openQuickItemPicker(slot);
+          }, 450);
+        });
+        btn.addEventListener('pointerup', (e) => {
+          e.stopPropagation();
+          if (activePointerId !== null && e.pointerId !== activePointerId) return;
+          activePointerId = null;
+          const wasHold = longPressed;
+          clearHold();
+          if (wasHold) return;
+          const itemId = this.quickItems[slot];
+          if (!itemId) {
+            this.openQuickItemPicker(slot);
+            return;
+          }
+          if (this.state && this.state.getItemQty(itemId) > 0) {
+            this.useQuickItem(slot);
+          }
+        });
+        btn.addEventListener('pointerleave', () => {
+          activePointerId = null;
+          clearHold();
+        });
+        btn.addEventListener('pointercancel', () => {
+          activePointerId = null;
+          clearHold();
+        });
+      });
+
+      const picker = document.getElementById('qitemPicker');
+      const closeBtn = document.getElementById('qitemPickerClose');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', () => this.closeQuickItemPicker());
+      }
+      if (picker) {
+        picker.addEventListener('click', (e) => {
+          if (e.target === picker) this.closeQuickItemPicker();
+        });
+      }
+    }
+
+    syncQuickItemButtons() {
+      if (!this.state || !this.qitemBtns.length) return;
+      const parts = [];
+      for (let i = 0; i < this.qitemBtns.length; i++) {
+        const itemId = this.quickItems[i];
+        const qty = itemId ? this.state.getItemQty(itemId) : 0;
+        parts.push(`${itemId || 0}:${qty}`);
+      }
+      const sig = parts.join('|');
+      if (sig === this._qitemSig) return;
+      this._qitemSig = sig;
+
+      for (let i = 0; i < this.qitemBtns.length; i++) {
+        const btn = this.qitemBtns[i];
+        const itemId = this.quickItems[i];
+        if (!itemId) {
+          btn.innerHTML = '';
+          btn.classList.add('is-empty');
+          btn.classList.remove('is-unavailable');
+          btn.setAttribute('aria-label', `快捷物品${i + 1}（未绑定，点击选择）`);
+          btn.removeAttribute('title');
+          continue;
+        }
+        const item = this.state.getDbItem(itemId);
+        const qty = this.state.getItemQty(itemId);
+        const label = this.getQuickItemLabel(item);
+        btn.classList.remove('is-empty');
+        btn.classList.toggle('is-unavailable', qty <= 0);
+        btn.innerHTML = `<span class="qi-name">${label}</span><span class="qi-qty">${qty}</span>`;
+        const fullName = item ? item.name : `#${itemId}`;
+        btn.setAttribute('aria-label', `${fullName}（剩余${qty}，长按更换）`);
+        btn.title = `${fullName}（剩余 ${qty}，长按更换）`;
+      }
+    }
+
+    useQuickItem(slot) {
+      const st = this.state;
+      if (!st || !this.combat || !this.vm) return;
+      if (this.vm.isBusy() || st.showMinimap) return;
+      if (st.scene !== C.SCENE.TOWN && st.scene !== C.SCENE.MAZE && st.scene !== C.SCENE.TREASURE) return;
+      const itemId = this.quickItems[slot];
+      if (!itemId || st.getItemQty(itemId) <= 0) return;
+      const item = st.getDbItem(itemId);
+      if (!item) return;
+
+      if (st.scene === C.SCENE.MAZE && (itemId === 11 || itemId === 15 || itemId === 18 || itemId === 19)) {
+        this.scenes.aimMode = true;
+        this.scenes.aimDir = st.player.dir & 7;
+        this.scenes.pendingThrownItem = itemId;
+        st.addToast(`瞄准投掷 ${item.name}（方向键转向，确定投掷）`);
+        this.audio.playSfx('select');
+        return;
+      }
+      this.combat.useItem(itemId);
+      this.audio.playSfx('select');
+      this._qitemSig = '';
+      this.syncQuickItemButtons();
+    }
+
+    openQuickItemPicker(slot) {
+      if (!this.state) return;
+      const picker = document.getElementById('qitemPicker');
+      const titleEl = document.getElementById('qitemPickerTitle');
+      const listEl = document.getElementById('qitemPickerList');
+      if (!picker || !listEl) return;
+
+      this.activeQitemSlot = slot;
+      if (titleEl) titleEl.textContent = `设置快捷物品 ${slot + 1}`;
+      listEl.innerHTML = '';
+
+      const dbRows = (this.state.data && this.state.data.db && this.state.data.db.dbitem && this.state.data.db.dbitem.data) || [];
+      const usableEntries = dbRows
+        .map((row) => this.state.getDbItem(row[0]))
+        .filter((item) => this.isUsableQuickItem(item))
+        .map((item) => ({ item, entry: { id: item.id, qty: this.state.getItemQty(item.id) } }))
+        .sort((a, b) => (b.entry.qty > 0 ? 1 : 0) - (a.entry.qty > 0 ? 1 : 0) || a.item.id - b.item.id);
+
+      if (!usableEntries.length) {
+        const empty = document.createElement('div');
+        empty.className = 'qitem-picker-empty';
+        empty.textContent = '背包中暂无可使用的物品';
+        listEl.appendChild(empty);
+      } else {
+        for (const { entry, item } of usableEntries) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = entry.qty > 0 ? 'qitem-picker-item' : 'qitem-picker-item is-zero';
+          const shortLabel = this.getQuickItemLabel(item);
+          b.innerHTML = `<span>${item.name}</span><span class="qitem-picker-meta"><span class="qitem-picker-badge">${shortLabel}</span><span>x${entry.qty}</span></span>`;
+          b.addEventListener('click', () => {
+            this.quickItems[slot] = item.id;
+            this.saveQuickItems();
+            this._qitemSig = '';
+            this.syncQuickItemButtons();
+            this.closeQuickItemPicker();
+            if (this.audio) this.audio.playSfx('select');
+          });
+          listEl.appendChild(b);
+        }
+      }
+
+      if (this.quickItems[slot]) {
+        const clr = document.createElement('button');
+        clr.type = 'button';
+        clr.className = 'qitem-picker-clear';
+        clr.textContent = '清除该快捷按键';
+        clr.addEventListener('click', () => {
+          this.quickItems[slot] = null;
+          this.saveQuickItems();
+          this._qitemSig = '';
+          this.syncQuickItemButtons();
+          this.closeQuickItemPicker();
+        });
+        listEl.appendChild(clr);
+      }
+
+      picker.classList.remove('hidden');
+    }
+
+    closeQuickItemPicker() {
+      const picker = document.getElementById('qitemPicker');
+      if (picker) picker.classList.add('hidden');
+      this.activeQitemSlot = -1;
+    }
+
     syncSkillButtons() {
       if (!this.state || !this.combat || !this.vm || !this.skillBtns.length) return;
       const st = this.state;
@@ -866,6 +1123,7 @@
       // Virtual keypad buttons with hold-to-repeat on directional buttons
       this.bindVpadDragging();
       this.skillBtns = Array.from(document.querySelectorAll('.vactions .skill-btn'));
+      this.bindQuickItemButtons();
       const dirActions = new Set(['up', 'down', 'left', 'right', 'nw', 'ne', 'sw', 'se']);
       document.querySelectorAll('.vpad-wing [data-action]').forEach((btn) => {
         const action = btn.dataset.action;
@@ -1002,6 +1260,7 @@
       this.scenes.update();
       this.syncGameHud();
       this.syncSkillButtons();
+      this.syncQuickItemButtons();
       this.scenes.render(this.renderer);
       requestAnimationFrame(() => this.loop());
     }

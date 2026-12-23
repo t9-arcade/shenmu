@@ -844,3 +844,212 @@ body.is-fullscreen:not(.is-mobile) .play-area {
   height: 100%;
   max-height: 100%;
 }
+
+
+.vactions .qitem-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: #e8f5e9;
+  border: 1px solid rgba(130, 195, 160, 0.58);
+  background: #1f332c;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.vactions .qitem-btn .qi-name {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.vactions .qitem-btn .qi-qty {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-size: 8px;
+  line-height: 1;
+  color: #bfe0cb;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.vactions .qitem-btn.is-empty {
+  border-style: dashed;
+  border-color: rgba(180, 175, 190, 0.35);
+  background: rgba(30, 26, 38, 0.45);
+}
+
+.vactions .qitem-btn.is-unavailable,
+.vactions .qitem-btn.is-unavailable:hover,
+.vactions .qitem-btn.is-unavailable:active {
+  background: #17151c;
+  border-color: rgba(150, 145, 160, 0.2);
+  color: #6c6874;
+  opacity: 0.52;
+}
+
+.vactions .qitem-btn.is-unavailable .qi-qty {
+  color: #5c5864;
+}
+
+body.is-mobile .vactions .qitem-btn:not(.is-empty):not(.is-unavailable) {
+  background: rgba(31, 51, 44, 0.72);
+}
+
+body.is-mobile .vactions .qitem-btn.is-empty {
+  background: rgba(24, 21, 32, 0.36);
+}
+
+body.is-mobile .vactions .qitem-btn.is-unavailable,
+body.is-mobile .vactions .qitem-btn.is-unavailable:hover,
+body.is-mobile .vactions .qitem-btn.is-unavailable:active {
+  background: rgba(22, 19, 28, 0.42);
+}
+
+@media (max-height: 360px) {
+  body.is-mobile.orientation-landscape .vactions .qitem-btn .qi-name {
+    font-size: 10px;
+  }
+}
+
+@media (max-height: 300px) {
+  body.is-mobile.orientation-landscape .vactions .qitem-btn .qi-name {
+    font-size: 9px;
+  }
+  body.is-mobile.orientation-landscape .vactions .qitem-btn .qi-qty {
+    font-size: 7px;
+  }
+}
+
+.qitem-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 7, 12, 0.72);
+  padding: 16px;
+}
+
+.qitem-picker.hidden {
+  display: none;
+}
+
+.qitem-picker-card {
+  width: min(290px, 92vw);
+  max-height: 75vh;
+  display: flex;
+  flex-direction: column;
+  background: #1b1726;
+  border: 1px solid rgba(212, 175, 95, 0.65);
+  border-radius: 10px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.qitem-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: #282138;
+  border-bottom: 1px solid rgba(212, 175, 95, 0.25);
+  color: #ffe58f;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.qitem-picker-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #efe5cf;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.qitem-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  overflow-y: auto;
+}
+
+.qitem-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid rgba(212, 175, 95, 0.28);
+  border-radius: 7px;
+  background: #262033;
+  color: #efe5cf;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qitem-picker-item:hover,
+.qitem-picker-item:active {
+  background: #3a304d;
+  border-color: rgba(212, 175, 95, 0.65);
+}
+
+.qitem-picker-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #c9be9f;
+  flex-shrink: 0;
+}
+
+.qitem-picker-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #1f332c;
+  border: 1px solid rgba(130, 195, 160, 0.45);
+  color: #cfead8;
+}
+
+.qitem-picker-clear {
+  width: 100%;
+  padding: 8px;
+  border: 1px dashed rgba(220, 120, 120, 0.45);
+  border-radius: 7px;
+  background: rgba(70, 28, 32, 0.45);
+  color: #f3b5b5;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.qitem-picker-empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: #a09580;
+}
+
+.qitem-picker-item.is-zero {
+  opacity: 0.58;
+  color: #b7afa0;
+}
+
+.qitem-picker-item.is-zero .qitem-picker-badge {
+  background: #17151c;
+  border-color: rgba(150, 145, 160, 0.28);
+  color: #8f8a98;
+}
