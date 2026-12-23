@@ -260,7 +260,11 @@
         const spread = Math.trunc(base / 5);
         let dmg = base + this.rand(spread) * 2 - spread;
         dmg = Math.max(1, Math.trunc((dmg * mult) / 10));
-        e.buffs[C.BUFF.SLEEP] = 0; // wake up sleeping enemy
+        if (e.buffs[C.BUFF.SLEEP] > 0) {
+          e.buffs[C.BUFF.SLEEP] = 0;
+          e.effectId = 0;
+          e.effectTimer = 0;
+        }
         this.dealDamageToEnemy(e, dmg);
       }
 
@@ -285,6 +289,19 @@
       if (skillId === 4) return lv * 10;
       if (skillId === 5) return 20 + lv * 10;
       return 0;
+    }
+
+    addSkillXp(skillId) {
+      const st = this.state;
+      const sk = st.skills[skillId];
+      if (!sk || sk.level >= 5) return;
+      sk.xp++;
+      if (sk.xp >= 10 + sk.level * 5) {
+        sk.level++;
+        sk.xp = 0;
+        const info = st.getDbSkill(skillId);
+        st.addToast(`${info ? info.name : '技能'} 提升至等级${sk.level}!`);
+      }
     }
 
     useSkill(skillId) {
@@ -322,6 +339,7 @@
           }
         }
         st.addFloatingText(p.tx, p.ty, '瞬移!', '#70e1f5');
+        this.addSkillXp(0);
       } else {
         if (skillId !== 3 && this.game.scenes && this.game.scenes.syncEntityDirAnim) {
           p.walkAnimFrames = 0;
@@ -331,24 +349,37 @@
           const e = st.entities[i];
           if (!e.alive) continue;
           if (skillId === 3) {
-            // 玄奘经: AoE Chebyshev <= 2 sleep
+            // 玄奘经: AoE Chebyshev <= 2 sleep (eg.mod:0x0f5f8..0x0f7b4 + 0x0f9f8..0x0fa04)
             if (Math.abs(p.tx - e.tx) <= 2 && Math.abs(p.ty - e.ty) <= 2) {
               hitCount++;
-              e.buffs[C.BUFF.SLEEP] = 0;
+              if (e.buffs[C.BUFF.SLEEP] > 0) {
+                e.buffs[C.BUFF.SLEEP] = 0;
+                e.effectId = 0;
+                e.effectTimer = 0;
+              }
               if (this.rand(100) < 80) {
                 e.buffs[C.BUFF.SLEEP] = lv + 1;
+                e.effectId = 8;
+                e.effectTimer = 180;
                 st.addFloatingText(e.tx, e.ty, '昏睡!', '#a0c4ff');
               }
+              this.addSkillXp(3);
             }
           } else if (this.inAttackRange(p, e, null, 0)) {
             hitCount++;
-            e.buffs[C.BUFF.SLEEP] = 0;
+            if (e.buffs[C.BUFF.SLEEP] > 0) {
+              e.buffs[C.BUFF.SLEEP] = 0;
+              e.effectId = 0;
+              e.effectTimer = 0;
+            }
             if (skillId === 1) {
               // 拈花指
               const dmg = Math.max(1, Math.trunc((lv * 3 * mult) / 10));
               this.dealDamageToEnemy(e, dmg);
               if (this.rand(100) < 30 + lv * 4) {
                 e.buffs[C.BUFF.STUN] = 1 + Math.trunc(lv / 3);
+                e.effectId = 2;
+                e.effectTimer = 180;
                 st.addFloatingText(e.tx, e.ty, '定身!', '#ffd166');
               }
             } else if (skillId === 2) {
@@ -382,6 +413,7 @@
               const dmg = Math.max(1, Math.trunc((raw * mult) / 10));
               this.dealDamageToEnemy(e, dmg);
             }
+            this.addSkillXp(skillId);
           }
         }
         if (hitCount === 0) {
@@ -391,21 +423,7 @@
         }
       }
 
-      // Skill XP & Level Up (eg.mod:0x16bc4) — only on cast of 凌波微步 or when hitting target
-      if (skillId === 0 || hitCount > 0) {
-        if (sk.level < 5) {
-          sk.xp++;
-          if (sk.xp >= 10 + sk.level * 5) {
-            sk.level++;
-            sk.xp = 0;
-            const info = st.getDbSkill(skillId);
-            st.addToast(`${info ? info.name : '技能'} 提升至等级${sk.level}!`);
-          }
-        }
-        this.endPlayerTurn(cost);
-      } else {
-        this.endPlayerTurn(0);
-      }
+      this.endPlayerTurn(skillId === 0 || hitCount > 0 ? cost : 0);
       return true;
     }
 
@@ -554,27 +572,37 @@
         return true;
       }
       if (itemId === 11 || itemId === 15 || itemId === 18 || itemId === 19) {
-        // Thrown items along facing direction up to 5 tiles
+        // Thrown items along facing direction up to 5 tiles (eg.mod:0x0eda8..0x0edc4 + 0x0f1e0..0x0f218)
         if (!inMaze) { st.addToast('现在不能使用'); return false; }
         this.breakDisguise();
-        const target = this.findThrownTarget(5);
+        const targets = [];
+        for (let i = 1; i < st.entities.length; i++) {
+          const e = st.entities[i];
+          if (e.alive && this.inAttackRange(p, e, null, 1)) {
+            targets.push(e);
+          }
+        }
         st.removeItem(itemId, 1);
-        if (!target) {
+        if (!targets.length) {
           st.addToast('没有击中怪物');
-        } else if (itemId === 11) {
-          target.buffs[C.BUFF.BURN] = 3;
-          st.addFloatingText(target.tx, target.ty, '灼烧!', '#ff922b');
-        } else if (itemId === 15) {
-          const roll = 1 + this.rand(5);
-          const eAtk = Math.max(1, target.stats[C.STAT.ATK]);
-          const dmg = roll < 4 ? Math.max(1, Math.trunc(eAtk / roll)) : Math.max(1, eAtk * (roll - 2));
-          this.dealDamageToEnemy(target, dmg);
-        } else if (itemId === 18) {
-          const dmg = 10 + (target.buffs[C.BUFF.BURN] > 0 ? 25 : 0);
-          this.dealDamageToEnemy(target, dmg);
-        } else if (itemId === 19) {
-          const dmg = 20 + (target.buffs[C.BUFF.BURN] > 0 ? 50 : 0);
-          this.dealDamageToEnemy(target, dmg);
+        } else {
+          for (const target of targets) {
+            if (itemId === 11) {
+              target.buffs[C.BUFF.BURN] = 3;
+              st.addFloatingText(target.tx, target.ty, '灼烧!', '#ff922b');
+            } else if (itemId === 15) {
+              const roll = 1 + this.rand(5);
+              const eAtk = Math.max(1, target.stats[C.STAT.ATK]);
+              const dmg = roll < 4 ? Math.max(1, Math.trunc(eAtk / roll)) : Math.max(1, eAtk * (roll - 2));
+              this.dealDamageToEnemy(target, dmg);
+            } else if (itemId === 18) {
+              const dmg = 10 + (target.buffs[C.BUFF.BURN] > 0 ? 25 : 0);
+              this.dealDamageToEnemy(target, dmg);
+            } else if (itemId === 19) {
+              const dmg = 20 + (target.buffs[C.BUFF.BURN] > 0 ? 50 : 0);
+              this.dealDamageToEnemy(target, dmg);
+            }
+          }
         }
         this.endPlayerTurn(0);
         return true;

@@ -200,7 +200,7 @@
         : (C.DUNGEON_BASE_DIFF[dungeon] || 10);
       st.baseDiff = baseDiff;
 
-      const size = Math.min(35, 15 + (floor + dungeon * 2) * 2);
+      const size = 15 + (floor + dungeon * 2) * 2;
       const n = size * size;
       const l0 = new Uint8Array(n);
       const l1 = new Uint8Array(n);
@@ -210,9 +210,9 @@
       l2.fill(1);
 
       // Carve rectangular rooms
-      const targetRooms = Math.max(4, Math.min(10, 4 + Math.trunc((size - 15) / 3)));
+      const targetRooms = Math.max(4, Math.min(14, 4 + Math.trunc((size - 15) / 3)));
       const rooms = [];
-      for (let attempt = 0; attempt < 80 && rooms.length < targetRooms; attempt++) {
+      for (let attempt = 0; attempt < 140 && rooms.length < targetRooms; attempt++) {
         const rw = 4 + this.randInt(4);
         const rh = 4 + this.randInt(4);
         const rx = 1 + this.randInt(size - rw - 2);
@@ -368,10 +368,15 @@
         }
       }
 
-      // Clear player active combat buffs reset (keep long-term? original keeps buffs, just clears target)
-      st.player.buffs[C.BUFF.LURE] = 0;
+      // Matches eg.mod:0x0b24c..0x0b298: new floor zeroes buffs & turnCounter without subtracting pill bonuses
+      st.player.buffs.fill(0);
+      st.turnCounter = 0;
+      st.taijiHits = 0;
+      st.puppetHits = 0;
+      st.disguiseNpcId = -1;
+      st.disguiseDbsiId = -1;
 
-      // Play dungeon BGM (eg.mod:0x0b31c)
+      // Play dungeon BGM (eg.mod:0x0b31c..0x0b388; dungeon 6 keeps current BGM)
       if (dungeon === 0 || dungeon === 1) this.game.audio.play(3, true);
       else if (dungeon === 2 || dungeon === 3) this.game.audio.play(4, true);
       else if (dungeon === 4) {
@@ -384,8 +389,6 @@
         if (floor === 7) {
           this.game.vm.start(73);
         }
-      } else {
-        this.game.audio.play(4, true);
       }
 
       st.addToast(`进入 ${st.getCurrentAreaName()}`);
@@ -465,7 +468,7 @@
       this.loadOverworldMap(4); // 10x10 treasure map
       const slots = C.TREASURE_TILES.slice();
       // Shuffle 7 colored tiles into slots 0..6 (eg.mod 0x0b624..0x0b720):
-      // 0=safe, 1=heal(+20%), 2=light trap(-20%), 3=warp, 4=heavy trap(-50%), 5=slide 1 tile, 6=treasure(max 3)
+      // 0=safe, 1=heal(+10%), 2=light trap(-10%), 3=warp, 4=heavy trap(-50%), 5=slide 1 tile, 6=treasure(max 3)
       for (let i = slots.length - 1; i > 0; i--) {
         const j = this.randInt(i + 1);
         [slots[i], slots[j]] = [slots[j], slots[i]];

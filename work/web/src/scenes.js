@@ -276,7 +276,9 @@
           }
           restorePlayerBuffs();
           this.syncEntityDirAnim(st.player, 0);
-          g.audio.play(3, true);
+          if (resume.bgmId >= 0) {
+            g.audio.play(resume.bgmId, true);
+          }
         } else {
           this.changeScene(C.SCENE.TOWN, true);
           g.vm.start(63);
@@ -1115,67 +1117,88 @@
         tr.leftEntrance = true;
       }
       if (tr && tile in tr.effectMap) {
-        const eff = tr.effectMap[tile];
-        tr.revealed[tile] = true;
-        const cellIdx = ny * st.map.w + nx;
-        if (eff === 0) {
-          st.addToast('安全地板');
-        } else if (eff === 1) {
-          const maxHp = p.stats[C.STAT.MAX_HP];
-          const heal = Math.max(1, Math.trunc(maxHp / 10));
-          const gained = Math.min(heal, maxHp - p.stats[C.STAT.HP]);
-          p.stats[C.STAT.HP] = Math.min(maxHp, p.stats[C.STAT.HP] + heal);
-          st.map.l0[cellIdx] = tr.safeTile;
-          st.addFloatingText(p.tx, p.ty, '+' + gained, '#8ef0c0');
-          st.addToast('回血地板！生命恢复');
-        } else if (eff === 2) {
-          const dmg = Math.max(5, Math.trunc(p.stats[C.STAT.MAX_HP] / 10));
-          p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - dmg);
-          st.map.l0[cellIdx] = tr.safeTile;
-          st.addFloatingText(p.tx, p.ty, '-' + dmg, '#ff4d4d');
-          st.addToast('机关陷阱！生命减少');
-          if (p.stats[C.STAT.HP] <= 0) {
-            st.addToast('游戏结束, 将被传送回地面.');
-            this.game.vm.start(63);
-          }
-        } else if (eff === 3) {
-          st.map.l0[cellIdx] = tr.safeTile;
-          const rx = 1 + Math.floor(Math.random() * 8);
-          const ry = 1 + Math.floor(Math.random() * 8);
-          if (st.map.l2[ry * st.map.w + rx] === 0) {
-            this.game.mapEngine.moveEntity(p, rx, ry);
-          }
-          st.addToast('传送地板！');
-        } else if (eff === 4) {
-          const dmg = Math.max(5, Math.trunc(p.stats[C.STAT.MAX_HP] / 2));
-          p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - dmg);
-          st.map.l0[cellIdx] = tr.safeTile;
-          st.addFloatingText(p.tx, p.ty, '-' + dmg, '#ff4d4d');
-          st.addToast('重伤陷阱！生命大幅减少');
-          if (p.stats[C.STAT.HP] <= 0) {
-            st.addToast('游戏结束, 将被传送回地面.');
-            this.game.vm.start(63);
-          }
-        } else if (eff === 5) {
-          st.map.l0[cellIdx] = tr.safeTile;
-          for (let tries = 0; tries < 16; tries++) {
-            const rd = Math.floor(Math.random() * 8);
-            const tx = p.tx + C.DIR_DX[rd];
-            const ty = p.ty + C.DIR_DY[rd];
-            if (tx >= 1 && tx <= 8 && ty >= 1 && ty <= 8 && st.map.l2[ty * st.map.w + tx] === 0) {
-              this.game.mapEngine.moveEntity(p, tx, ty);
-              break;
-            }
-          }
-          st.addToast('滑动地板！');
-        } else if (eff === 6) {
-          st.map.l0[cellIdx] = tr.safeTile;
-          this.game.audio.playSfx('chest');
-          this.game.vm.start(135);
-        }
-        return eff;
+        return this.triggerTreasureTile(nx, ny, 0);
       }
       return undefined;
+    }
+
+    triggerTreasureTile(tx, ty, depth = 0) {
+      if (depth > 12) return undefined;
+      const st = this.state;
+      const p = st.player;
+      const tr = st.treasure;
+      if (!st.map || !tr) return undefined;
+      const cellIdx = ty * st.map.w + tx;
+      const tile = st.map.l0[cellIdx];
+      if (!(tile in tr.effectMap)) return undefined;
+      const eff = tr.effectMap[tile];
+      tr.revealed[tile] = true;
+      if (eff === 0) {
+        st.addToast('安全地板');
+      } else if (eff === 1) {
+        const maxHp = p.stats[C.STAT.MAX_HP];
+        const heal = Math.max(1, Math.trunc(maxHp / 10));
+        const gained = Math.min(heal, maxHp - p.stats[C.STAT.HP]);
+        p.stats[C.STAT.HP] = Math.min(maxHp, p.stats[C.STAT.HP] + heal);
+        st.map.l0[cellIdx] = tr.safeTile;
+        st.addFloatingText(p.tx, p.ty, '+' + gained, '#8ef0c0');
+        st.addToast('回血地板！生命恢复');
+      } else if (eff === 2) {
+        const dmg = Math.trunc(p.stats[C.STAT.MAX_HP] / 10);
+        p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - dmg);
+        st.map.l0[cellIdx] = tr.safeTile;
+        st.addFloatingText(p.tx, p.ty, '-' + dmg, '#ff4d4d');
+        st.addToast('机关陷阱！生命减少');
+        if (p.stats[C.STAT.HP] <= 0) {
+          st.addToast('游戏结束, 将被传送回地面.');
+          this.game.vm.start(63);
+        }
+      } else if (eff === 3) {
+        st.map.l0[cellIdx] = tr.safeTile;
+        const rx = 1 + Math.floor(Math.random() * 8);
+        const ry = 1 + Math.floor(Math.random() * 8);
+        if (st.map.l2[ry * st.map.w + rx] === 0) {
+          this.game.mapEngine.moveEntity(p, rx, ry);
+        }
+        st.addToast('传送地板！');
+        if ((p.tx !== tx || p.ty !== ty) && st.map.l0[p.ty * st.map.w + p.tx] !== tr.safeTile) {
+          const nextEff = this.triggerTreasureTile(p.tx, p.ty, depth + 1);
+          return nextEff !== undefined ? nextEff : eff;
+        }
+      } else if (eff === 4) {
+        const dmg = Math.trunc(p.stats[C.STAT.MAX_HP] / 2);
+        p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - dmg);
+        st.map.l0[cellIdx] = tr.safeTile;
+        st.addFloatingText(p.tx, p.ty, '-' + dmg, '#ff4d4d');
+        st.addToast('重伤陷阱！生命大幅减少');
+        if (p.stats[C.STAT.HP] <= 0) {
+          st.addToast('游戏结束, 将被传送回地面.');
+          this.game.vm.start(63);
+        }
+      } else if (eff === 5) {
+        st.map.l0[cellIdx] = tr.safeTile;
+        let moved = false;
+        for (let tries = 0; tries < 16; tries++) {
+          const rd = Math.floor(Math.random() * 8);
+          const sx = p.tx + C.DIR_DX[rd];
+          const sy = p.ty + C.DIR_DY[rd];
+          if (sx >= 1 && sx <= 8 && sy >= 1 && sy <= 8 && st.map.l2[sy * st.map.w + sx] === 0) {
+            this.game.mapEngine.moveEntity(p, sx, sy);
+            moved = true;
+            break;
+          }
+        }
+        st.addToast('滑动地板！');
+        if (moved && st.map.l0[p.ty * st.map.w + p.tx] !== tr.safeTile) {
+          const nextEff = this.triggerTreasureTile(p.tx, p.ty, depth + 1);
+          return nextEff !== undefined ? nextEff : eff;
+        }
+      } else if (eff === 6) {
+        st.map.l0[cellIdx] = tr.safeTile;
+        this.game.audio.playSfx('chest');
+        this.game.vm.start(135);
+      }
+      return eff;
     }
 
     // ---- In-Game Menu Input ----
