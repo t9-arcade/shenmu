@@ -361,13 +361,15 @@
             const si = this.val(args[1]);
             const delta = this.val(args[2]);
             if (ent && si >= 0 && si < 26) {
-              ent.stats[si] += delta;
-              if (ent === st.player) {
-                if (si === C.STAT.HP) {
-                  ent.stats[si] = Math.max(0, Math.min(ent.stats[C.STAT.MAX_HP], ent.stats[si]));
-                } else if (si === C.STAT.HUNGER) {
-                  ent.stats[si] = Math.max(0, Math.min(100, ent.stats[si]));
-                }
+              const next = ent.stats[si] + delta;
+              if (ent === st.player && si === C.STAT.HP) {
+                ent.stats[si] = Math.max(0, Math.min(ent.stats[C.STAT.MAX_HP], next));
+              } else if (ent === st.player && si === C.STAT.HUNGER) {
+                ent.stats[si] = Math.max(0, Math.min(100, next));
+              } else if (si === C.STAT.EQUIP_PACKED || si === C.STAT.RANGE_MASK || si === C.STAT.AI_MODE) {
+                ent.stats[si] = next | 0;
+              } else {
+                ent.stats[si] = Math.max(-0x80000000, Math.min(0x7fffffff, next));
               }
             }
             this.pc++;

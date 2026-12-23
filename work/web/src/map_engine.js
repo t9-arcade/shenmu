@@ -440,30 +440,39 @@
       if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
         this.game.scenes.syncEntityDirAnim(ent, 0);
       }
+      const MAX_INT32 = 0x7fffffff;
       if (isBoss) {
-        const hp = pLv * (baseDiff + 20);
+        const hp = Math.max(1, Math.min(MAX_INT32, pLv * (baseDiff + 20)));
         ent.stats[C.STAT.HP] = hp;
         ent.stats[C.STAT.MAX_HP] = hp;
-        ent.stats[C.STAT.ATK] =
-          Math.trunc((baseDiff * floor) / 10) +
-          pLv * 4 +
-          Math.trunc((baseDiff * baseDiff * floor) / 100);
-        ent.stats[C.STAT.DEF] = Math.trunc((baseDiff * floor) / 10) + pLv;
-        ent.stats[C.STAT.EXP] = Math.trunc((pLv * baseDiff) / 10) + floor * 3;
+        ent.stats[C.STAT.ATK] = Math.max(
+          0,
+          Math.min(
+            MAX_INT32,
+            Math.trunc((baseDiff * floor) / 10) +
+              pLv * 4 +
+              Math.trunc((baseDiff * baseDiff * floor) / 100)
+          )
+        );
+        ent.stats[C.STAT.DEF] = Math.max(0, Math.min(MAX_INT32, Math.trunc((baseDiff * floor) / 10) + pLv));
+        ent.stats[C.STAT.EXP] = Math.max(0, Math.min(MAX_INT32, Math.trunc((pLv * baseDiff) / 10) + floor * 3));
         ent.stats[C.STAT.RANGE_MASK] = 16; // ranged boss
       } else {
         const r = 8 + this.randInt(5); // 80%..120%
-        const hp = r * pLv;
+        const hp = Math.max(1, Math.min(MAX_INT32, r * pLv));
         ent.stats[C.STAT.HP] = hp;
         ent.stats[C.STAT.MAX_HP] = hp;
-        ent.stats[C.STAT.ATK] = Math.trunc(
-          (r * (Math.trunc((baseDiff * floor) / 10) + pLv * 4)) / 10
+        ent.stats[C.STAT.ATK] = Math.max(
+          0,
+          Math.min(MAX_INT32, Math.trunc((r * (Math.trunc((baseDiff * floor) / 10) + pLv * 4)) / 10))
         );
-        ent.stats[C.STAT.DEF] = Math.trunc(
-          (r * (Math.trunc((baseDiff * floor) / 10) + pLv)) / 10
+        ent.stats[C.STAT.DEF] = Math.max(
+          0,
+          Math.min(MAX_INT32, Math.trunc((r * (Math.trunc((baseDiff * floor) / 10) + pLv)) / 10))
         );
-        ent.stats[C.STAT.EXP] = Math.trunc(
-          (r * (Math.trunc((pLv * baseDiff) / 10) + floor)) / 10
+        ent.stats[C.STAT.EXP] = Math.max(
+          0,
+          Math.min(MAX_INT32, Math.trunc((r * (Math.trunc((pLv * baseDiff) / 10) + floor)) / 10))
         );
         ent.stats[C.STAT.RANGE_MASK] = 0;
       }

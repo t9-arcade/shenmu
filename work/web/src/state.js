@@ -193,11 +193,12 @@
 
     addItemToList(list, itemId, qty) {
       if (itemId <= 0 || qty <= 0) return;
+      const MAX_INT32 = 0x7fffffff;
       const existing = list.find((it) => it.id === itemId);
       if (existing) {
-        existing.qty += qty;
+        existing.qty = Math.min(MAX_INT32, existing.qty + qty);
       } else {
-        list.push({ id: itemId, qty });
+        list.push({ id: itemId, qty: Math.min(MAX_INT32, qty) });
       }
     }
 

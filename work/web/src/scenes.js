@@ -1440,9 +1440,17 @@
         else if (action === 'ok') {
           const s = st.player.stats;
           if (st.menuCursor === 0 && s[C.STAT.STAT_POINTS] > 0) {
-            s[C.STAT.STAMINA]++; s[C.STAT.STAT_POINTS]--; st.recalcStats(); g.audio.playSfx('select');
+            if (s[C.STAT.STAMINA] < 0x7fffffff) {
+              s[C.STAT.STAMINA]++; s[C.STAT.STAT_POINTS]--; st.recalcStats(); g.audio.playSfx('select');
+            } else {
+              st.addToast('体力已达上限');
+            }
           } else if (st.menuCursor === 1 && s[C.STAT.STAT_POINTS] > 0) {
-            s[C.STAT.STRENGTH]++; s[C.STAT.STAT_POINTS]--; st.recalcStats(); g.audio.playSfx('select');
+            if (s[C.STAT.STRENGTH] < 0x7fffffff) {
+              s[C.STAT.STRENGTH]++; s[C.STAT.STAT_POINTS]--; st.recalcStats(); g.audio.playSfx('select');
+            } else {
+              st.addToast('力量已达上限');
+            }
           } else if (st.menuCursor === 2) {
             const oldW = st.getEquippedWeaponId();
             if (oldW > 0) {
@@ -1570,7 +1578,7 @@
           st.addToast('好像钱不够……');
           return;
         }
-        if (!isFree) st.player.stats[C.STAT.GOLD] -= total;
+        if (!isFree) st.player.stats[C.STAT.GOLD] = Math.max(0, st.player.stats[C.STAT.GOLD] - total);
         st.addItem(item.id, n);
         if (!isFree) st.removeItemFromList(st.shopStock, item.id, n);
         st.addToast(`购买了 ${item.name}${suffix}`);
@@ -1581,7 +1589,7 @@
         }
         const gain = item.sellPrice * n;
         st.removeItem(item.id, n);
-        st.player.stats[C.STAT.GOLD] += gain;
+        st.player.stats[C.STAT.GOLD] = Math.min(0x7fffffff, st.player.stats[C.STAT.GOLD] + gain);
         st.addToast(`卖出 ${item.name}${suffix} +${gain}G`);
       } else if (act === '存放') {
         st.removeItem(item.id, n);

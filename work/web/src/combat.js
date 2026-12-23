@@ -278,7 +278,7 @@
 
     dealDamageToEnemy(e, dmg) {
       const st = this.state;
-      e.stats[C.STAT.HP] -= dmg;
+      e.stats[C.STAT.HP] = Math.max(0, e.stats[C.STAT.HP] - dmg);
       e.hitFlash = 8;
       st.addFloatingText(e.tx, e.ty, `-${dmg}`, '#ff6b6b');
     }
@@ -798,12 +798,13 @@
     gainXp(amount) {
       const st = this.state;
       const s = st.player.stats;
-      s[C.STAT.EXP] += amount;
-      while (s[C.STAT.EXP] >= s[C.STAT.LEVEL] * 20) {
+      const MAX_INT32 = 0x7fffffff;
+      s[C.STAT.EXP] = Math.max(0, Math.min(MAX_INT32, s[C.STAT.EXP] + amount));
+      while (s[C.STAT.LEVEL] < MAX_INT32 && s[C.STAT.EXP] >= s[C.STAT.LEVEL] * 20) {
         const need = s[C.STAT.LEVEL] * 20;
-        s[C.STAT.EXP] -= need;
+        s[C.STAT.EXP] = Math.max(0, s[C.STAT.EXP] - need);
         s[C.STAT.LEVEL]++;
-        s[C.STAT.STAT_POINTS] += 5;
+        s[C.STAT.STAT_POINTS] = Math.min(MAX_INT32, s[C.STAT.STAT_POINTS] + 5);
         st.recalcStats();
         s[C.STAT.HP] = s[C.STAT.MAX_HP];
         st.addToast(`吴铭等级提升至${s[C.STAT.LEVEL]}级! 获得5点属性点`);
