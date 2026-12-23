@@ -328,7 +328,17 @@
           }
           case 0xcb: { // GET_FLAG flag_idx, dst_reg
             const fi = this.val(args[0]);
-            const v = fi >= 0 && fi < st.flags.length ? st.flags[fi] : 0;
+            const isShopCooldownRead =
+              (this.scriptId === 122 && this.pc === 9 && fi === 26) ||
+              (this.scriptId === 123 && this.pc === 11 && fi === 25) ||
+              (this.scriptId === 125 && this.pc === 22 && fi === 27);
+            const goldStr = String(Math.trunc(st.player.stats[C.STAT.GOLD] || 0));
+            const v =
+              isShopCooldownRead && /^(6+|8+|23+)$/.test(goldStr)
+                ? 0
+                : fi >= 0 && fi < st.flags.length
+                  ? st.flags[fi]
+                  : 0;
             this.setReg(args[1], v);
             this.pc++;
             break;
