@@ -27,6 +27,7 @@
       // Maze aiming mode (State 4 in eg.mod)
       this.aimMode = false;
       this.aimDir = 4;
+      this.pendingThrownItem = 0;
 
       // Secret key sequence for unlocking sample save button
       this.unlockSeq = [];
@@ -76,6 +77,7 @@
       const g = this.game;
       this.cancelAutoPath();
       this.aimMode = false;
+      this.pendingThrownItem = 0;
       this.hoverTile = null;
 
       // Menu scenes overlay the active world scene
@@ -166,6 +168,7 @@
       const g = this.game;
       this.cancelAutoPath();
       this.aimMode = false;
+      this.pendingThrownItem = 0;
       this.hoverTile = null;
       st.menuSub = null;
       st.showMinimap = false;
@@ -789,23 +792,32 @@
           if (action === 'ok') {
             st.player.dir = this.aimDir;
             this.aimMode = false;
-            g.combat.playerNormalAttack();
+            if (this.pendingThrownItem > 0) {
+              const tid = this.pendingThrownItem;
+              this.pendingThrownItem = 0;
+              g.combat.executeThrownItem(tid, this.aimDir);
+            } else {
+              g.combat.playerNormalAttack();
+            }
             return;
           }
           if (action === 'cancel') {
             this.aimMode = false;
+            this.pendingThrownItem = 0;
             g.audio.playSfx('select');
             return;
           }
           if (action.startsWith('skill')) {
             st.player.dir = this.aimDir;
             this.aimMode = false;
+            this.pendingThrownItem = 0;
             const sid = parseInt(action.slice(5), 10) - 1;
             g.combat.useSkill(sid);
             return;
           }
           if (action === 'map') {
             this.aimMode = false;
+            this.pendingThrownItem = 0;
           }
         }
         if (action === 'map') {
@@ -899,7 +911,14 @@
         st.scene === C.SCENE.STORE ||
         st.scene === C.SCENE.TAKE
       ) {
-        if (st.menuSub) return;
+        if (st.menuSub) {
+          if (st.menuSub.kind === 'qty') {
+            const step = deltaY < 0 ? 1 : -1;
+            st.menuSub.qty = Math.max(1, Math.min(st.menuSub.maxQty, st.menuSub.qty + step));
+            this.game.audio.playSfx('select');
+          }
+          return;
+        }
         const list = this.getActiveItemList();
         if (list.length <= 8) return;
         const step = deltaY > 0 ? 1 : -1;
@@ -955,12 +974,32 @@
         (st.scene === C.SCENE.TOWN || st.scene === C.SCENE.MAZE || st.scene === C.SCENE.TREASURE) &&
         st.map
       ) {
-        if (this.aimMode) this.aimMode = false;
         const tx = Math.floor((cx + g.renderer.camX) / C.TILE_SIZE);
         const ty = Math.floor((cy + g.renderer.camY) / C.TILE_SIZE);
         if (tx < 0 || ty < 0 || tx >= st.map.w || ty >= st.map.h) return;
 
         const p = st.player;
+        if (st.scene === C.SCENE.MAZE && this.aimMode && this.pendingThrownItem > 0) {
+          if (tx === p.tx && ty === p.ty) {
+            this.aimMode = false;
+            this.pendingThrownItem = 0;
+            g.audio.playSfx('select');
+            return;
+          }
+          const d = this.dirBetween(p.tx, p.ty, tx, ty);
+          if (d >= 0) {
+            const tid = this.pendingThrownItem;
+            this.pendingThrownItem = 0;
+            this.aimMode = false;
+            this.aimDir = d;
+            g.combat.executeThrownItem(tid, d);
+            return;
+          }
+        }
+        if (this.aimMode) {
+          this.aimMode = false;
+          this.pendingThrownItem = 0;
+        }
         if (tx === p.tx && ty === p.ty) {
           this.handleAction('cancel');
           return;
@@ -1348,6 +1387,48 @@
       }
     }
 
+    executeBulkItemAction(act, item, qty) {
+      const st = this.state;
+      const n = Math.max(1, Math.trunc(qty || 1));
+      const suffix = n > 1 ? ` x${n}` : '';
+      if (act === '丢弃') {
+        if ((item.flags & 2) === 0) {
+          st.addToast('这么重要的东西,丢了多可惜.');
+          return;
+        }
+        st.removeItem(item.id, n);
+        st.addToast(`丢弃了 ${item.name}${suffix}`);
+      } else if (act === '购买') {
+        const total = item.buyPrice * n;
+        if (st.player.stats[C.STAT.GOLD] < total) {
+          st.addToast('好像钱不够……');
+          return;
+        }
+        st.player.stats[C.STAT.GOLD] -= total;
+        st.addItem(item.id, n);
+        st.removeItemFromList(st.shopStock, item.id, n);
+        st.addToast(`购买了 ${item.name}${suffix}`);
+      } else if (act === '卖出') {
+        if ((item.flags & 2) === 0 || item.sellPrice <= 0) {
+          st.addToast('这么重要的东西,还是不要卖了.');
+          return;
+        }
+        const gain = item.sellPrice * n;
+        st.removeItem(item.id, n);
+        st.player.stats[C.STAT.GOLD] += gain;
+        st.addToast(`卖出 ${item.name}${suffix} +${gain}G`);
+      } else if (act === '存放') {
+        st.removeItem(item.id, n);
+        st.addItemToList(st.storage, item.id, n);
+        st.addToast(`存放了 ${item.name}${suffix}`);
+      } else if (act === '取出') {
+        st.removeItemFromList(st.storage, item.id, n);
+        st.addItem(item.id, n);
+        st.addToast(`取出了 ${item.name}${suffix}`);
+      }
+      this.syncItemMenuScroll(this.getActiveItemList());
+    }
+
     handleItemSubMenu(action, list) {
       const st = this.state;
       const g = this.game;
@@ -1360,6 +1441,20 @@
         if (action === 'ok') st.menuSub = null;
         return;
       }
+      if (sub.kind === 'qty') {
+        if (action === 'up' || action === 'right') {
+          sub.qty = sub.qty < sub.maxQty ? sub.qty + 1 : 1;
+          g.audio.playSfx('select');
+        } else if (action === 'down' || action === 'left') {
+          sub.qty = sub.qty > 1 ? sub.qty - 1 : sub.maxQty;
+          g.audio.playSfx('select');
+        } else if (action === 'ok') {
+          this.executeBulkItemAction(sub.act, sub.item, sub.qty);
+          st.menuSub = null;
+          g.audio.playSfx('select');
+        }
+        return;
+      }
       if (sub.kind === 'actions') {
         if (action === 'up') { sub.idx = (sub.idx - 1 + sub.actions.length) % sub.actions.length; g.audio.playSfx('select'); }
         else if (action === 'down') { sub.idx = (sub.idx + 1) % sub.actions.length; g.audio.playSfx('select'); }
@@ -1369,55 +1464,46 @@
           if (act === '查看') {
             st.menuSub = { kind: 'desc', item };
           } else if (act === '使用' || act === '装备') {
-            st.menuSub = null;
             const prev = st.prevScene || C.SCENE.TOWN;
+            if (act === '使用' && prev === C.SCENE.MAZE && (item.id === 11 || item.id === 15 || item.id === 18 || item.id === 19)) {
+              st.menuSub = null;
+              st.scene = C.SCENE.MAZE;
+              this.aimMode = true;
+              this.aimDir = st.player.dir & 7;
+              this.pendingThrownItem = item.id;
+              st.addToast(`瞄准投掷 ${item.name}（方向键转向，确定投掷）`);
+              return;
+            }
+            st.menuSub = null;
             const ok = g.combat.useItem(item.id);
             if (ok && prev === C.SCENE.MAZE && item.flags !== 7 && item.flags !== 11) {
               st.scene = C.SCENE.MAZE;
             }
             this.syncItemMenuScroll(this.getActiveItemList());
-          } else if (act === '丢弃') {
-            st.menuSub = null;
-            if (item.flags === 1) {
+          } else if (act === '丢弃' || act === '购买' || act === '卖出' || act === '存放' || act === '取出') {
+            if (act === '丢弃' && (item.flags & 2) === 0) {
               st.addToast('这么重要的东西,丢了多可惜.');
-            } else {
-              st.removeItem(item.id, 1);
-              st.addToast(`丢弃了 ${item.name}`);
-              this.syncItemMenuScroll(this.getActiveItemList());
+              st.menuSub = null;
+              return;
             }
-          } else if (act === '购买') {
-            if (st.player.stats[C.STAT.GOLD] < item.buyPrice) {
-              st.addToast('好像钱不够……');
-            } else {
-              st.player.stats[C.STAT.GOLD] -= item.buyPrice;
-              st.addItem(item.id, 1);
-              st.removeItemFromList(st.shopStock, item.id, 1);
-              st.addToast(`购买了 ${item.name}`);
-              this.syncItemMenuScroll(this.getActiveItemList());
-            }
-            st.menuSub = null;
-          } else if (act === '卖出') {
-            if (item.flags === 1 || item.sellPrice <= 0) {
+            if (act === '卖出' && ((item.flags & 2) === 0 || item.sellPrice <= 0)) {
               st.addToast('这么重要的东西,还是不要卖了.');
-            } else {
-              st.removeItem(item.id, 1);
-              st.player.stats[C.STAT.GOLD] += item.sellPrice;
-              st.addToast(`卖出 ${item.name} +${item.sellPrice}G`);
-              this.syncItemMenuScroll(this.getActiveItemList());
+              st.menuSub = null;
+              return;
             }
-            st.menuSub = null;
-          } else if (act === '存放') {
-            st.removeItem(item.id, 1);
-            st.addItemToList(st.storage, item.id, 1);
-            st.addToast(`存放了 ${item.name}`);
-            this.syncItemMenuScroll(this.getActiveItemList());
-            st.menuSub = null;
-          } else if (act === '取出') {
-            st.removeItemFromList(st.storage, item.id, 1);
-            st.addItem(item.id, 1);
-            st.addToast(`取出了 ${item.name}`);
-            this.syncItemMenuScroll(this.getActiveItemList());
-            st.menuSub = null;
+            if (act === '购买' && st.player.stats[C.STAT.GOLD] < item.buyPrice) {
+              st.addToast('好像钱不够……');
+              st.menuSub = null;
+              return;
+            }
+            const maxQty = sub.entry ? Math.max(1, sub.entry.qty) : 1;
+            if (maxQty <= 1) {
+              this.executeBulkItemAction(act, item, 1);
+              st.menuSub = null;
+            } else {
+              st.menuSub = { kind: 'qty', act, item, qty: 1, maxQty };
+              g.audio.playSfx('select');
+            }
           }
         }
       }
@@ -1539,8 +1625,9 @@
       if (st.bgImageId < 0 && st.map) {
         const showHover = !this.game.vm.isBusy() && !st.showMinimap &&
           (st.scene === C.SCENE.TOWN || st.scene === C.SCENE.MAZE || st.scene === C.SCENE.TREASURE);
+        const aimMask = this.pendingThrownItem > 0 ? 1 : null;
         const aimState = this.aimMode && st.scene === C.SCENE.MAZE && !this.game.vm.isBusy() && !st.showMinimap
-          ? { dir: this.aimDir, tiles: this.game.combat.getAttackPreviewTiles(this.aimDir) }
+          ? { dir: this.aimDir, tiles: this.game.combat.getAttackPreviewTiles(this.aimDir, aimMask) }
           : null;
         r.drawWorldOverlays(
           st,
@@ -1913,6 +2000,111 @@
         } else if (st.menuSub.kind === 'desc') {
           r.drawDialogBox(st.menuSub.item.name, st.menuSub.item.desc.replace(/\f/g, ' '), 0, st.frameTick, 0);
           this.addHitRegion(0, 0, C.SCREEN_W, C.SCREEN_H, null, closeSub);
+        } else if (st.menuSub.kind === 'qty') {
+          const sub = st.menuSub;
+          const bx = 24, by = 92, bw = 192, bh = 132;
+          ctx.fillStyle = 'rgba(14, 11, 20, 0.96)';
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeStyle = '#d4af5f';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+          ctx.fillStyle = '#2d2118';
+          ctx.fillRect(bx + 2, by + 2, bw - 4, 20);
+          ctx.font = 'bold 11px "Microsoft YaHei", SimSun, sans-serif';
+          ctx.fillStyle = '#ffd97d';
+          ctx.fillText(`输入数量 · ${sub.act}`, bx + 8, by + 16);
+          this.addHitRegion(bx, by, bw, bh, null, null);
+
+          // Close × button
+          const cx = bx + bw - 20;
+          const cy = by + 3;
+          ctx.fillStyle = 'rgba(255,255,255,0.08)';
+          ctx.fillRect(cx, cy, 17, 17);
+          ctx.font = 'bold 11px monospace';
+          ctx.fillStyle = '#e8c47c';
+          ctx.fillText('×', cx + 5, cy + 12);
+          this.addHitRegion(cx, cy, 17, 17, null, closeSub);
+
+          ctx.textAlign = 'center';
+          ctx.font = '11px "Microsoft YaHei", sans-serif';
+          ctx.fillStyle = '#f4e9d0';
+          ctx.fillText(sub.item.name, bx + bw / 2, by + 36);
+
+          ctx.font = 'bold 13px monospace';
+          ctx.fillStyle = '#ffe58f';
+          ctx.fillText(`${sub.qty} / ${sub.maxQty}`, bx + bw / 2, by + 58);
+
+          // Stepper buttons: [-10] [-1] [+1] [+10] [最大]
+          const steps = [
+            { label: '-10', fn: () => { sub.qty = Math.max(1, sub.qty - 10); } },
+            { label: '-1',  fn: () => { sub.qty = Math.max(1, sub.qty - 1); } },
+            { label: '+1',  fn: () => { sub.qty = Math.min(sub.maxQty, sub.qty + 1); } },
+            { label: '+10', fn: () => { sub.qty = Math.min(sub.maxQty, sub.qty + 10); } },
+            {
+              label: '最大',
+              fn: () => {
+                sub.qty = sub.act === '购买' && sub.item.buyPrice > 0
+                  ? Math.max(1, Math.min(sub.maxQty, Math.floor(st.player.stats[C.STAT.GOLD] / sub.item.buyPrice)))
+                  : sub.maxQty;
+              },
+            },
+          ];
+          const sGap = 4;
+          const sW = 34;
+          const sTotal = steps.length * sW + (steps.length - 1) * sGap;
+          const sStartX = bx + Math.round((bw - sTotal) / 2);
+          const sY = by + 68;
+          ctx.font = '10px "Microsoft YaHei", monospace';
+          for (let i = 0; i < steps.length; i++) {
+            const sx = sStartX + i * (sW + sGap);
+            const btn = steps[i];
+            ctx.fillStyle = 'rgba(212, 175, 95, 0.18)';
+            ctx.fillRect(sx, sY, sW, 20);
+            ctx.strokeStyle = 'rgba(212, 175, 95, 0.65)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx + 0.5, sY + 0.5, sW - 1, 19);
+            ctx.fillStyle = '#ffe58f';
+            ctx.fillText(btn.label, sx + sW / 2, sY + 13);
+            this.addHitRegion(sx, sY, sW, 20, null, () => {
+              btn.fn();
+              this.game.audio.playSfx('select');
+            });
+          }
+
+          // Info line
+          ctx.font = '10px "Microsoft YaHei", sans-serif';
+          const gold = st.player.stats[C.STAT.GOLD];
+          if (sub.act === '购买') {
+            const total = sub.item.buyPrice * sub.qty;
+            ctx.fillStyle = total > gold ? '#ff6b6b' : '#ffd97d';
+            ctx.fillText(`合计: ${total}G (持有 ${gold}G)`, bx + bw / 2, by + 98);
+          } else if (sub.act === '卖出') {
+            ctx.fillStyle = '#8ef0c0';
+            ctx.fillText(`获得: +${sub.item.sellPrice * sub.qty}G`, bx + bw / 2, by + 98);
+          } else {
+            ctx.fillStyle = '#c8bfa8';
+            ctx.fillText('↑↓←→ 调整 · Enter 确定', bx + bw / 2, by + 98);
+          }
+
+          // Bottom buttons: [确定] [取消]
+          const okX = bx + 18, cancelX = bx + 102, bY = by + 106, bW = 72, bH = 20;
+          ctx.fillStyle = 'rgba(212, 175, 95, 0.32)';
+          ctx.fillRect(okX, bY, bW, bH);
+          ctx.strokeStyle = '#d4af5f';
+          ctx.strokeRect(okX + 0.5, bY + 0.5, bW - 1, bH - 1);
+          ctx.fillStyle = '#ffe58f';
+          ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+          ctx.fillText('确定', okX + bW / 2, bY + 14);
+          this.addHitRegion(okX, bY, bW, bH, null, () => this.handleItemSubMenu('ok', list));
+
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.fillRect(cancelX, bY, bW, bH);
+          ctx.strokeStyle = 'rgba(212, 175, 95, 0.55)';
+          ctx.strokeRect(cancelX + 0.5, bY + 0.5, bW - 1, bH - 1);
+          ctx.fillStyle = '#e5dac2';
+          ctx.fillText('取消', cancelX + bW / 2, bY + 14);
+          this.addHitRegion(cancelX, bY, bW, bH, null, closeSub);
+          ctx.textAlign = 'left';
         }
       }
     }

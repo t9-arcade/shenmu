@@ -84,11 +84,17 @@
       const buffsText = pBuffs.join('  ');
       const showBuffs = showHud && buffsText.length > 0;
       const isAiming = Boolean(this.scenes && this.scenes.aimMode && st.scene === C.SCENE.MAZE);
+      const throwId = this.scenes ? this.scenes.pendingThrownItem : 0;
+      const tItem = isAiming && throwId > 0 ? st.getDbItem(throwId) : null;
       const hint = st.scene === C.SCENE.MAZE
-        ? (isAiming ? '方向键转向  Enter挥砍  1-6技能  Esc取消' : 'Enter瞄准  1-6技能  Tab地图  Esc菜单')
+        ? (isAiming
+          ? (throwId > 0
+            ? `投掷[${tItem ? tItem.name : '道具'}]: 方向键转向  Enter投掷  Esc取消`
+            : '方向键转向  Enter挥砍  1-6技能  Esc取消')
+          : 'Enter瞄准  1-6技能  Tab地图  Esc菜单')
         : '方向键/点击寻路  Enter对话  Esc菜单';
 
-      const key = `${showHud ? 1 : 0}|${showBottom ? 1 : 0}|${showBuffs ? 1 : 0}|${isAiming ? 1 : 0}|${hp}/${maxHp}|${hunger}|${lv}|${gold}|${area}|${buffsText}|${hint}`;
+      const key = `${showHud ? 1 : 0}|${showBottom ? 1 : 0}|${showBuffs ? 1 : 0}|${isAiming ? 1 : 0}|${throwId}|${hp}/${maxHp}|${hunger}|${lv}|${gold}|${area}|${buffsText}|${hint}`;
       if (key === this.lastHudKey) return;
       this.lastHudKey = key;
 

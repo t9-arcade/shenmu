@@ -427,6 +427,49 @@
       return true;
     }
 
+    executeThrownItem(itemId, dir) {
+      const st = this.state;
+      const p = st.player;
+      if (st.scene !== C.SCENE.MAZE || st.getItemQty(itemId) <= 0) return false;
+      p.dir = dir & 7;
+      p.walkAnimFrames = 0;
+      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+        this.game.scenes.syncEntityDirAnim(p, 8);
+      }
+      this.breakDisguise();
+      const targets = [];
+      for (let i = 1; i < st.entities.length; i++) {
+        const e = st.entities[i];
+        if (e.alive && this.inAttackRange(p, e, null, 1)) {
+          targets.push(e);
+        }
+      }
+      st.removeItem(itemId, 1);
+      if (!targets.length) {
+        st.addToast('没有击中怪物');
+      } else {
+        for (const target of targets) {
+          if (itemId === 11) {
+            target.buffs[C.BUFF.BURN] = 3;
+            st.addFloatingText(target.tx, target.ty, '灼烧!', '#ff922b');
+          } else if (itemId === 15) {
+            const roll = 1 + this.rand(5);
+            const eAtk = Math.max(1, target.stats[C.STAT.ATK]);
+            const dmg = roll < 4 ? Math.max(1, Math.trunc(eAtk / roll)) : Math.max(1, eAtk * (roll - 2));
+            this.dealDamageToEnemy(target, dmg);
+          } else if (itemId === 18) {
+            const dmg = 10 + (target.buffs[C.BUFF.BURN] > 0 ? 25 : 0);
+            this.dealDamageToEnemy(target, dmg);
+          } else if (itemId === 19) {
+            const dmg = 20 + (target.buffs[C.BUFF.BURN] > 0 ? 50 : 0);
+            this.dealDamageToEnemy(target, dmg);
+          }
+        }
+      }
+      this.endPlayerTurn(0);
+      return true;
+    }
+
     // Use item from bag (handles equipment, consumables, talismans, key items)
     useItem(itemId) {
       const st = this.state;
@@ -478,9 +521,13 @@
         return true;
       }
 
-      // Teleport scrolls (20, 21, 22, 25) — only consume when standing on purple seal (10,13) in 村外
+      // Teleport scrolls (20, 21, 22, 25) — Town only, consume when standing on purple seal (10,13) in 村外
       if (itemId === 20 || itemId === 21 || itemId === 22 || itemId === 25) {
-        const onSeal = worldScene === C.SCENE.TOWN && st.curMapId === 3 && st.player.tx === 10 && st.player.ty === 13;
+        if (worldScene !== C.SCENE.TOWN) {
+          st.addToast('现在不能使用');
+          return false;
+        }
+        const onSeal = st.curMapId === 3 && st.player.tx === 10 && st.player.ty === 13;
         if (st.scene === C.SCENE.BAG) st.scene = worldScene;
         if (onSeal) st.removeItem(itemId, 1);
         this.game.vm.start(item.scriptId);
@@ -572,40 +619,9 @@
         return true;
       }
       if (itemId === 11 || itemId === 15 || itemId === 18 || itemId === 19) {
-        // Thrown items along facing direction up to 5 tiles (eg.mod:0x0eda8..0x0edc4 + 0x0f1e0..0x0f218)
         if (!inMaze) { st.addToast('现在不能使用'); return false; }
-        this.breakDisguise();
-        const targets = [];
-        for (let i = 1; i < st.entities.length; i++) {
-          const e = st.entities[i];
-          if (e.alive && this.inAttackRange(p, e, null, 1)) {
-            targets.push(e);
-          }
-        }
-        st.removeItem(itemId, 1);
-        if (!targets.length) {
-          st.addToast('没有击中怪物');
-        } else {
-          for (const target of targets) {
-            if (itemId === 11) {
-              target.buffs[C.BUFF.BURN] = 3;
-              st.addFloatingText(target.tx, target.ty, '灼烧!', '#ff922b');
-            } else if (itemId === 15) {
-              const roll = 1 + this.rand(5);
-              const eAtk = Math.max(1, target.stats[C.STAT.ATK]);
-              const dmg = roll < 4 ? Math.max(1, Math.trunc(eAtk / roll)) : Math.max(1, eAtk * (roll - 2));
-              this.dealDamageToEnemy(target, dmg);
-            } else if (itemId === 18) {
-              const dmg = 10 + (target.buffs[C.BUFF.BURN] > 0 ? 25 : 0);
-              this.dealDamageToEnemy(target, dmg);
-            } else if (itemId === 19) {
-              const dmg = 20 + (target.buffs[C.BUFF.BURN] > 0 ? 50 : 0);
-              this.dealDamageToEnemy(target, dmg);
-            }
-          }
-        }
-        this.endPlayerTurn(0);
-        return true;
+        if (st.scene === C.SCENE.BAG) st.scene = C.SCENE.MAZE;
+        return this.executeThrownItem(itemId, p.dir);
       }
       if (itemId === 16) {
         // 傀儡娃娃 (3 turns, eg.mod:0x0f16c..0x0f178)
@@ -633,6 +649,10 @@
 
       // Standard healing/food/scroll items with SC script (1..5, 14, etc.)
       if (item.scriptId > 0) {
+        if (worldScene === C.SCENE.TOWN && itemId !== 14) {
+          st.addToast('现在不能使用');
+          return false;
+        }
         const sc = st.data.scripts[item.scriptId];
         const scriptRemoves = Boolean(sc && sc.insts && sc.insts.some(([op]) => op === 0xcf));
         if (!scriptRemoves) st.removeItem(itemId, 1);
