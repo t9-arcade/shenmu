@@ -1588,9 +1588,12 @@
           return;
         }
         const gain = item.sellPrice * n;
+        const beforeGold = st.player.stats[C.STAT.GOLD];
         st.removeItem(item.id, n);
-        st.player.stats[C.STAT.GOLD] = Math.min(0x7fffffff, st.player.stats[C.STAT.GOLD] + gain);
-        st.addToast(`卖出 ${item.name}${suffix} +${gain}G`);
+        const nextGold = Math.min(0x7fffffff, beforeGold + gain);
+        st.player.stats[C.STAT.GOLD] = nextGold;
+        const actualGain = Math.max(0, nextGold - beforeGold);
+        st.addToast(`卖出 ${item.name}${suffix} +${actualGain}G`);
       } else if (act === '存放') {
         st.removeItem(item.id, n);
         st.addItemToList(st.storage, item.id, n);

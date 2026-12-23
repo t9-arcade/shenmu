@@ -823,6 +823,9 @@
       const item = st.getDbItem(itemId);
       if (!item) return;
 
+      if (this.scenes && this.scenes.cancelAutoPath) {
+        this.scenes.cancelAutoPath();
+      }
       if (st.scene === C.SCENE.MAZE && (itemId === 11 || itemId === 15 || itemId === 18 || itemId === 19)) {
         this.scenes.aimMode = true;
         this.scenes.aimDir = st.player.dir & 7;
@@ -831,8 +834,12 @@
         this.audio.playSfx('select');
         return;
       }
-      this.combat.useItem(itemId);
-      this.audio.playSfx('select');
+      if (this.scenes) {
+        this.scenes.aimMode = false;
+        this.scenes.pendingThrownItem = 0;
+      }
+      const ok = this.combat.useItem(itemId);
+      if (ok) this.audio.playSfx('select');
       this._qitemSig = '';
       this.syncQuickItemButtons();
     }
@@ -991,6 +998,13 @@
 
     bindInputs() {
       window.addEventListener('keydown', (e) => {
+        if (this.activeQitemSlot >= 0) {
+          if (e.code === 'Escape') {
+            e.preventDefault();
+            this.closeQuickItemPicker();
+          }
+          return;
+        }
         if (!this.scenes) return;
         const map = {
           ArrowUp: 'up', KeyW: 'up', Numpad8: 'up',

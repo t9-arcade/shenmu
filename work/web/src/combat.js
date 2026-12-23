@@ -515,6 +515,11 @@
           st.lampBackdoorCount = (st.lampBackdoorCount || 0) + 1;
           if (st.lampBackdoorCount >= 10) {
             st.lampBackdoorCount = 0;
+            if (this.game.scenes) {
+              if (this.game.scenes.cancelAutoPath) this.game.scenes.cancelAutoPath();
+              this.game.scenes.aimMode = false;
+              this.game.scenes.pendingThrownItem = 0;
+            }
             st.debugShopActive = true;
             const rows = (st.data && st.data.db && st.data.db.dbitem && st.data.db.dbitem.data) || [];
             st.shopStock = rows.filter((r) => r && r[0] > 0).map((r) => ({ id: r[0], qty: 99 }));

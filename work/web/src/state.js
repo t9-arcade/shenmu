@@ -446,8 +446,13 @@
         for (const k of [25, 26, 27]) {
           if (this.flags[k] > now31) this.flags[k] = 0;
         }
-        this.inventory = Array.isArray(p.inventory) ? p.inventory.map((x) => ({ id: x.id, qty: x.qty })) : [];
-        this.storage = Array.isArray(p.storage) ? p.storage.map((x) => ({ id: x.id, qty: x.qty })) : [];
+        const MAX_INT32 = 0x7fffffff;
+        this.inventory = Array.isArray(p.inventory)
+          ? p.inventory.map((x) => ({ id: x.id, qty: Math.max(0, Math.min(MAX_INT32, x.qty || 0)) }))
+          : [];
+        this.storage = Array.isArray(p.storage)
+          ? p.storage.map((x) => ({ id: x.id, qty: Math.max(0, Math.min(MAX_INT32, x.qty || 0)) }))
+          : [];
         this.skills = Array.isArray(p.skills)
           ? p.skills.slice(0, 6).map((x) => ({ xp: x.xp || 0, level: x.level || 0 }))
           : this.skills;
@@ -574,14 +579,14 @@
       off += 4;
       for (const it of this.inventory) {
         dv.setInt32(off, it.id, true);
-        dv.setInt32(off + 4, it.qty, true);
+        dv.setInt32(off + 4, Math.max(0, Math.min(0x7fffffff, it.qty || 0)), true);
         off += 8;
       }
       dv.setInt32(off, stLen, true);
       off += 4;
       for (const it of this.storage) {
         dv.setInt32(off, it.id, true);
-        dv.setInt32(off + 4, it.qty, true);
+        dv.setInt32(off + 4, Math.max(0, Math.min(0x7fffffff, it.qty || 0)), true);
         off += 8;
       }
       for (let i = 0; i < 6; i++) {
