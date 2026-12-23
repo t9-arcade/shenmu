@@ -80,6 +80,9 @@
       this.floatingTexts = []; // [{ x, y, text, color, life, maxLife }]
       this.toasts = [];        // [{ text, life }]
       this.showMinimap = false;
+      this.minimapMode = 2;
+      this.touchPadFlag = 0;
+      this.extraSaveWord = 0;
       this.showVPad = false;
       this.soundEnabled = true;
 
@@ -93,6 +96,7 @@
 
       // Treasure room state
       this.treasure = null;
+      this.treasureAnim = null;
       this.savedResume = null;
       this.frameTick = 0;
     }
@@ -514,15 +518,25 @@
         this.skills[i] = { xp, level: lv };
       }
       if (off + 24 <= arrayBuffer.byteLength) {
+        // Matches eg.mod:0x084f0..0x08538, 0x08974..0x089b0 & 0x170f0 ([r4+0x40..0x54]):
+        //   +0  (0x40): curSceneState
+        //   +4  (0x44): shared curMapId / curDungeon
+        //   +8  (0x48): curFloor
+        //   +12 (0x4c): extraSaveWord
+        //   +16 (0x50): (minimapMode << 8) | (touchPadFlag << 4) | soundEnabled
+        //   +20 (0x54): packedHiddenTomb ((clearedBit << 16) | todayCode)
         this.curSceneState = dv.getInt32(off, true);
-        this.curMapId = dv.getInt32(off + 4, true);
-        this.curDungeon = dv.getInt32(off + 8, true);
-        this.curFloor = dv.getInt32(off + 12, true);
-        const packed = dv.getInt32(off + 16, true);
-        this.packedHiddenTomb = packed;
-        // Original eg.mod:0x08518 extracts curFloor/hidden flag from packed word if needed
-        const extra = dv.getInt32(off + 20, true);
-        void extra;
+        const sharedMapOrDungeon = dv.getInt32(off + 4, true);
+        this.curMapId = sharedMapOrDungeon;
+        this.curDungeon = sharedMapOrDungeon;
+        this.curFloor = Math.max(1, dv.getInt32(off + 8, true));
+        this.extraSaveWord = dv.getInt32(off + 12, true);
+        const packedCfg = dv.getInt32(off + 16, true);
+        this.soundEnabled = (packedCfg & 0x0f) !== 0;
+        this.touchPadFlag = (packedCfg >>> 4) & 1;
+        const mm = (packedCfg >>> 8) & 0xff;
+        this.minimapMode = (mm >= 0 && mm <= 2) ? mm : 2;
+        this.packedHiddenTomb = dv.getInt32(off + 20, true);
       }
       // Restore reasonable defaults for town entry if loaded from BREW `s`
       if (this.curSceneState !== 3 && this.curSceneState !== 4) {
@@ -567,19 +581,23 @@
         dv.setInt32(off + 4, this.skills[i].level || 0, true);
         off += 8;
       }
-      // Matches eg.mod:0x0897c: saving in hidden tomb (dungeon 6) exports as 村外 (scene 3, map 3)
+      // Matches eg.mod:0x08974..0x089b0: saving in hidden tomb (dungeon 6) exports as 村外 (scene 3, map 3)
       const exportScene = (this.curSceneState === C.SCENE.MAZE && this.curDungeon === 6)
         ? 3
         : (this.curSceneState || 3);
-      const exportMapId = (this.curSceneState === C.SCENE.MAZE && this.curDungeon === 6)
+      const exportMapOrDungeon = (this.curSceneState === C.SCENE.MAZE && this.curDungeon === 6)
         ? 3
-        : (this.curMapId || 2);
+        : (exportScene === C.SCENE.MAZE ? (this.curDungeon || 0) : (this.curMapId || 2));
+      const packedCfg =
+        (((this.minimapMode & 0xff) << 8) |
+          ((this.touchPadFlag & 1) << 4) |
+          (this.soundEnabled ? 1 : 0)) | 0;
       dv.setInt32(off, exportScene, true);
-      dv.setInt32(off + 4, exportMapId, true);
-      dv.setInt32(off + 8, this.curDungeon || 0, true);
-      dv.setInt32(off + 12, this.curFloor || 1, true);
-      dv.setInt32(off + 16, this.packedHiddenTomb || 0, true);
-      dv.setInt32(off + 20, 0, true);
+      dv.setInt32(off + 4, exportMapOrDungeon, true);
+      dv.setInt32(off + 8, this.curFloor || 1, true);
+      dv.setInt32(off + 12, this.extraSaveWord || 0, true);
+      dv.setInt32(off + 16, packedCfg, true);
+      dv.setInt32(off + 20, this.packedHiddenTomb || 0, true);
       return buf;
     }
   }

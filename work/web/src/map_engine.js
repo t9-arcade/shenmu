@@ -276,18 +276,22 @@
             if (this.randInt(18) === 0) l0[i] = C.MTILE.FLOOR_ALT;
             else l0[i] = C.MTILE.FLOOR;
           } else {
-            // Simple wall cliff tile below wall tops (row 2 = index 6..8, row 4 = 18 solid)
-            const s = isFloor(x, y + 1);
-            const n_ = isFloor(x, y - 1);
-            const w = isFloor(x - 1, y);
-            const e = isFloor(x + 1, y);
-            if (s && !w && !e) l0[i] = 6;       // front wall cliff
-            else if (s && e) l0[i] = 7;
-            else if (s && w) l0[i] = 5;
-            else if (n_ && !w && !e) l0[i] = 14;
-            else if (e && !s && !n_) l0[i] = 12;
-            else if (w && !s && !n_) l0[i] = 9;
-            else l0[i] = C.MTILE.WALL_SOLID;
+            // Exact eg.mod:0x07f38 + 0x017f8 4-bit wall & diagonal corner auto-tiling:
+            // Bit 0 (1)=East floor, Bit 1 (2)=North floor, Bit 2 (4)=South floor, Bit 3 (8)=West floor
+            const mask =
+              (isFloor(x + 1, y) ? 1 : 0) |
+              (isFloor(x, y - 1) ? 2 : 0) |
+              (isFloor(x, y + 1) ? 4 : 0) |
+              (isFloor(x - 1, y) ? 8 : 0);
+            if (mask > 0) {
+              l0[i] = mask;
+            } else if (isFloor(x - 1, y + 1) || isFloor(x + 1, y + 1)) {
+              l0[i] = 16; // 0x10 upper diagonal outer corner
+            } else if (isFloor(x - 1, y - 1) || isFloor(x + 1, y - 1)) {
+              l0[i] = 17; // 0x11 lower diagonal outer corner
+            } else {
+              l0[i] = C.MTILE.WALL_SOLID;
+            }
           }
         }
       }

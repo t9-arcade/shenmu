@@ -111,6 +111,7 @@
 
       st.scene = target;
       st.menuSub = null;
+      st.treasureAnim = null;
       st.showMinimap = false;
 
       if (target === C.SCENE.TITLE) {
@@ -171,6 +172,7 @@
       this.pendingThrownItem = 0;
       this.hoverTile = null;
       st.menuSub = null;
+      st.treasureAnim = null;
       st.showMinimap = false;
       st.bgImageId = -1;
 
@@ -485,12 +487,19 @@
         }
       }
 
+      // Update Treasure Room teleport / slide transition animation (eg.mod:0x10d14..0x10e14)
+      if (st.scene === C.SCENE.TREASURE && st.treasureAnim) {
+        this.updateTreasureAnim();
+        return;
+      }
+
       // Step auto-pathfinding
       if (
         (st.scene === C.SCENE.TOWN ||
           st.scene === C.SCENE.MAZE ||
           st.scene === C.SCENE.TREASURE) &&
         !st.showMinimap &&
+        !st.treasureAnim &&
         (this.autoPath.length > 0 || this.autoTargetEntity)
       ) {
         this.stepAutoPath();
@@ -775,6 +784,9 @@
       }
 
       if (st.scene === C.SCENE.TOWN || st.scene === C.SCENE.MAZE || st.scene === C.SCENE.TREASURE) {
+        if (st.scene === C.SCENE.TREASURE && st.treasureAnim) {
+          return;
+        }
         const dirMap = { up: 0, ne: 1, right: 2, se: 3, down: 4, sw: 5, left: 6, nw: 7 };
         if (st.scene === C.SCENE.MAZE && this.aimMode && !st.showMinimap) {
           if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
@@ -974,6 +986,7 @@
         (st.scene === C.SCENE.TOWN || st.scene === C.SCENE.MAZE || st.scene === C.SCENE.TREASURE) &&
         st.map
       ) {
+        if (st.scene === C.SCENE.TREASURE && st.treasureAnim) return;
         const tx = Math.floor((cx + g.renderer.camX) / C.TILE_SIZE);
         const ty = Math.floor((cy + g.renderer.camY) / C.TILE_SIZE);
         if (tx < 0 || ty < 0 || tx >= st.map.w || ty >= st.map.h) return;
@@ -1127,6 +1140,7 @@
 
     moveInTreasure(dir) {
       const st = this.state;
+      if (st.treasureAnim) return undefined;
       const p = st.player;
       p.dir = dir & 7;
       const nx = p.tx + C.DIR_DX[p.dir];
@@ -1194,16 +1208,35 @@
         }
       } else if (eff === 3) {
         st.map.l0[cellIdx] = tr.safeTile;
-        const rx = 1 + Math.floor(Math.random() * 8);
-        const ry = 1 + Math.floor(Math.random() * 8);
-        if (st.map.l2[ry * st.map.w + rx] === 0) {
-          this.game.mapEngine.moveEntity(p, rx, ry);
+        let rx = p.tx;
+        let ry = p.ty;
+        for (let tries = 0; tries < 24; tries++) {
+          const cx = 1 + Math.floor(Math.random() * 8);
+          const cy = 1 + Math.floor(Math.random() * 8);
+          if (st.map.l2[cy * st.map.w + cx] === 0) {
+            rx = cx;
+            ry = cy;
+            break;
+          }
         }
         st.addToast('传送地板！');
-        if ((p.tx !== tx || p.ty !== ty) && st.map.l0[p.ty * st.map.w + p.tx] !== tr.safeTile) {
-          const nextEff = this.triggerTreasureTile(p.tx, p.ty, depth + 1);
-          return nextEff !== undefined ? nextEff : eff;
-        }
+        this.cancelAutoPath();
+        // Matches eg.mod:0x10d14..0x10dc8: 8 BREW ticks (24 frames @60fps) spin + fly-up/drop-in
+        st.treasureAnim = {
+          type: 1,
+          framesLeft: 24,
+          totalFrames: 24,
+          startX: p.tx,
+          startY: p.ty,
+          targetX: rx,
+          targetY: ry,
+          movedToTarget: false,
+          depth,
+        };
+        p.walkAnimFrames = 0;
+        p.moveStepFrames = 0;
+        p.pixelOffX = 0;
+        p.pixelOffY = 0;
       } else if (eff === 4) {
         const dmg = Math.trunc(p.stats[C.STAT.MAX_HP] / 2);
         p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - dmg);
@@ -1216,28 +1249,110 @@
         }
       } else if (eff === 5) {
         st.map.l0[cellIdx] = tr.safeTile;
+        let sx = p.tx;
+        let sy = p.ty;
         let moved = false;
         for (let tries = 0; tries < 16; tries++) {
           const rd = Math.floor(Math.random() * 8);
-          const sx = p.tx + C.DIR_DX[rd];
-          const sy = p.ty + C.DIR_DY[rd];
-          if (sx >= 1 && sx <= 8 && sy >= 1 && sy <= 8 && st.map.l2[sy * st.map.w + sx] === 0) {
-            this.game.mapEngine.moveEntity(p, sx, sy);
+          const cx = p.tx + C.DIR_DX[rd];
+          const cy = p.ty + C.DIR_DY[rd];
+          if (cx >= 1 && cx <= 8 && cy >= 1 && cy <= 8 && st.map.l2[cy * st.map.w + cx] === 0) {
+            sx = cx;
+            sy = cy;
             moved = true;
             break;
           }
         }
         st.addToast('滑动地板！');
-        if (moved && st.map.l0[p.ty * st.map.w + p.tx] !== tr.safeTile) {
-          const nextEff = this.triggerTreasureTile(p.tx, p.ty, depth + 1);
-          return nextEff !== undefined ? nextEff : eff;
-        }
+        this.cancelAutoPath();
+        // Matches eg.mod:0x10d14..0x10e0c: spin + smooth 1-tile slide before chaining landed tile
+        st.treasureAnim = {
+          type: 2,
+          framesLeft: 18,
+          totalFrames: 18,
+          startX: p.tx,
+          startY: p.ty,
+          targetX: sx,
+          targetY: sy,
+          movedToTarget: !moved,
+          depth,
+        };
+        p.walkAnimFrames = 0;
+        p.moveStepFrames = 0;
+        p.pixelOffX = 0;
+        p.pixelOffY = 0;
       } else if (eff === 6) {
         st.map.l0[cellIdx] = tr.safeTile;
         this.game.audio.playSfx('chest');
         this.game.vm.start(135);
       }
       return eff;
+    }
+
+    updateTreasureAnim() {
+      const st = this.state;
+      const anim = st.treasureAnim;
+      const p = st.player;
+      const tr = st.treasure;
+      if (!anim || !st.map) {
+        st.treasureAnim = null;
+        return;
+      }
+      anim.framesLeft--;
+      const elapsed = anim.totalFrames - anim.framesLeft;
+
+      // Rotate player 90 deg clockwise every BREW tick (eg.mod:0x10d20..0x10d3c: dir = (dir + 2) % 8)
+      if (elapsed % 3 === 1) {
+        p.dir = (p.dir + 2) & 7;
+        this.syncEntityDirAnim(p, 0);
+        p.animFrame = 0;
+        p.animTimerMs = 0;
+      }
+
+      if (anim.type === 1) {
+        // Teleport: first half lifts straight up to y=0, second half drops straight down onto target
+        const half = anim.totalFrames / 2;
+        if (anim.framesLeft > half) {
+          const frac = (anim.framesLeft - half) / half; // 1 -> 0
+          const startPxY = anim.startY * C.TILE_SIZE;
+          p.pixelOffX = 0;
+          p.pixelOffY = -(1 - frac) * startPxY;
+        } else {
+          if (!anim.movedToTarget) {
+            anim.movedToTarget = true;
+            if (st.map.l2[anim.targetY * st.map.w + anim.targetX] === 0) {
+              this.game.mapEngine.moveEntity(p, anim.targetX, anim.targetY, true);
+            }
+          }
+          const frac = Math.max(0, anim.framesLeft) / half; // 1 -> 0
+          const targetPxY = p.ty * C.TILE_SIZE;
+          p.pixelOffX = 0;
+          p.pixelOffY = -frac * targetPxY;
+        }
+      } else if (anim.type === 2) {
+        // Slide: smoothly glide 1 tile while spinning
+        const progress = Math.min(1, elapsed / anim.totalFrames);
+        p.pixelOffX = (anim.targetX - anim.startX) * C.TILE_SIZE * progress;
+        p.pixelOffY = (anim.targetY - anim.startY) * C.TILE_SIZE * progress;
+      }
+
+      if (anim.framesLeft <= 0) {
+        const prevX = anim.startX;
+        const prevY = anim.startY;
+        const depth = anim.depth;
+        if (anim.type === 2 && !anim.movedToTarget) {
+          if (st.map.l2[anim.targetY * st.map.w + anim.targetX] === 0) {
+            this.game.mapEngine.moveEntity(p, anim.targetX, anim.targetY);
+          }
+        }
+        p.pixelOffX = 0;
+        p.pixelOffY = 0;
+        p.walkAnimFrames = 0;
+        st.treasureAnim = null;
+        if (tr && (p.tx !== prevX || p.ty !== prevY) && st.map.l0[p.ty * st.map.w + p.tx] !== tr.safeTile) {
+          this.triggerTreasureTile(p.tx, p.ty, depth + 1);
+        }
+      }
     }
 
     // ---- In-Game Menu Input ----

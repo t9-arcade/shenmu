@@ -62,7 +62,9 @@
 - `int32 inv_count` + `inv_count * (int32 item_id, int32 qty)`
 - `int32 storage_count` + `storage_count * (int32 item_id, int32 qty)`
 - 6 个技能：`6 * (int32 xp, int32 level)` (48B)
-- 6 个全局 `int32`：`[cur_scene_state, cur_map_id, cur_dungeon, cur_floor, packed_hidden_tomb, extra]`
+- 6 个全局 `int32`（`[r4+0x40..0x54]`）：`[cur_scene_state, cur_map_or_dungeon, cur_floor, extra_save_word, packed_cfg, packed_hidden_tomb]`
+  - `packed_cfg`（`0x50`）：`(minimap_mode << 8) | (touch_pad_flag << 4) | sound_enabled`
+  - `packed_hidden_tomb`（`0x54`）：`(cleared_today << 16) | today_code`
 
 ## 3. SC 脚本虚拟机（43 条指令，`eg.mod:0x066c4`）
 
