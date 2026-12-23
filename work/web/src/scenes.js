@@ -1641,9 +1641,12 @@
               return;
             }
             st.menuSub = null;
+            const switchToMaze = prev === C.SCENE.MAZE && item.flags !== 7 && item.flags !== 11;
+            const oldScene = st.scene;
+            if (switchToMaze) st.scene = C.SCENE.MAZE;
             const ok = g.combat.useItem(item.id);
-            if (ok && prev === C.SCENE.MAZE && item.flags !== 7 && item.flags !== 11) {
-              st.scene = C.SCENE.MAZE;
+            if (switchToMaze && !ok) {
+              st.scene = oldScene;
             }
             this.syncItemMenuScroll(this.getActiveItemList());
           } else if (act === '丢弃' || act === '购买' || act === '卖出' || act === '存放' || act === '取出') {

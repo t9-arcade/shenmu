@@ -564,10 +564,13 @@
       if (itemId === 6) {
         // 聚元丹: +20% stamina for 10 turns (Maze only)
         if (!inMaze) { st.addToast('只能在迷宫中使用'); return false; }
-        const bonus = Math.trunc((p.stats[C.STAT.STAMINA] * 20) / 100);
+        const MAX_INT32 = 0x7fffffff;
+        const curSta = p.stats[C.STAT.STAMINA];
+        const rawBonus = Math.trunc((curSta * 20) / 100);
+        const bonus = Math.max(0, Math.min(rawBonus, MAX_INT32 - curSta));
         p.buffs[C.BUFF.STA_UP] = 10;
-        p.stats[C.STAT.STAMINA] += bonus;
-        st.staPillBonus += bonus;
+        p.stats[C.STAT.STAMINA] = Math.min(MAX_INT32, curSta + bonus);
+        st.staPillBonus = Math.min(MAX_INT32, st.staPillBonus + bonus);
         st.recalcStats();
         st.addToast(`体力上升 ${bonus}`);
         if (st.staPillBonus > Math.trunc((p.stats[C.STAT.STAMINA] * 4) / 10)) {
@@ -581,10 +584,13 @@
       if (itemId === 7) {
         // 大力丸: +20% strength for 10 turns (Maze only)
         if (!inMaze) { st.addToast('只能在迷宫中使用'); return false; }
-        const bonus = Math.trunc((p.stats[C.STAT.STRENGTH] * 20) / 100);
+        const MAX_INT32 = 0x7fffffff;
+        const curStr = p.stats[C.STAT.STRENGTH];
+        const rawBonus = Math.trunc((curStr * 20) / 100);
+        const bonus = Math.max(0, Math.min(rawBonus, MAX_INT32 - curStr));
         p.buffs[C.BUFF.STR_UP] = 10;
-        p.stats[C.STAT.STRENGTH] += bonus;
-        st.strPillBonus += bonus;
+        p.stats[C.STAT.STRENGTH] = Math.min(MAX_INT32, curStr + bonus);
+        st.strPillBonus = Math.min(MAX_INT32, st.strPillBonus + bonus);
         st.recalcStats();
         st.addToast(`力量上升 ${bonus}`);
         if (st.strPillBonus > Math.trunc((p.stats[C.STAT.STRENGTH] * 4) / 10)) {
@@ -632,10 +638,13 @@
           st.addToast('灵符不灵了');
           return false;
         }
-        const bonus = Math.trunc(p.stats[C.STAT.STRENGTH] / 2);
+        const MAX_INT32 = 0x7fffffff;
+        const curStr = p.stats[C.STAT.STRENGTH];
+        const rawBonus = Math.trunc(curStr / 2);
+        const bonus = Math.max(0, Math.min(rawBonus, MAX_INT32 - curStr));
         p.buffs[C.BUFF.STR_UP] = 10;
-        p.stats[C.STAT.STRENGTH] += bonus;
-        st.strPillBonus += bonus;
+        p.stats[C.STAT.STRENGTH] = Math.min(MAX_INT32, curStr + bonus);
+        st.strPillBonus = Math.min(MAX_INT32, st.strPillBonus + bonus);
         st.recalcStats();
         st.addToast(`力量上升 ${bonus}`);
         st.removeItem(itemId, 1);

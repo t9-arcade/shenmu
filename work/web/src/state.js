@@ -133,9 +133,11 @@
       const str = s[C.STAT.STRENGTH] || 0; // stats[5] (offset 0x14 = 力量)
       const sta = s[C.STAT.STAMINA] || 0;  // stats[6] (offset 0x18 = 体力)
       // Verified against eg.mod:0x197d4 AND sample save `s` (str=123, sta=127 -> 597/597, ATK 166, DEF 100)
-      s[C.STAT.MAX_HP] = sta + lv * 10;
-      s[C.STAT.ATK] = Math.trunc(str / 3) + (s[C.STAT.WEAPON_ATK] || 0) + lv * 2;
-      s[C.STAT.DEF] = Math.trunc(sta / 5) + (s[C.STAT.ARMOR_DEF] || 0) + lv;
+      // Clamp to signed 32-bit max so Int32Array stats never wrap negative into HP 1/1.
+      const MAX_INT32 = 0x7fffffff;
+      s[C.STAT.MAX_HP] = Math.min(MAX_INT32, sta + lv * 10);
+      s[C.STAT.ATK] = Math.min(MAX_INT32, Math.trunc(str / 3) + (s[C.STAT.WEAPON_ATK] || 0) + lv * 2);
+      s[C.STAT.DEF] = Math.min(MAX_INT32, Math.trunc(sta / 5) + (s[C.STAT.ARMOR_DEF] || 0) + lv);
       if (s[C.STAT.HP] > s[C.STAT.MAX_HP]) {
         s[C.STAT.HP] = s[C.STAT.MAX_HP];
       }
