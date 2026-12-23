@@ -47,6 +47,10 @@
       this.startTime = 0;
       this.pausedAtOffset = null;
       this.duration = 0;
+      this.loopStart = 0;
+      this.loopEnd = 0;
+      this.loopStartIdx = 0;
+      this.loopEndIdx = 0;
 
       this.channels = Array.from({ length: 16 }, () => makeChannelState());
       this.voices = []; // active SF2 voices
@@ -213,16 +217,19 @@
       const res = await fetch(`assets/sound/${id}.mid`);
       if (!res.ok) return null;
       const buf = await res.arrayBuffer();
-      const parsed = this.parseMidi(buf);
+      const opts = id === 0 ? { loopStartTick: 240, loopEndTick: 27600 } : undefined;
+      const parsed = this.parseMidi(buf, opts);
       this.cache.set(id, parsed);
       return parsed;
     }
 
-    parseMidi(arrayBuffer) {
+    parseMidi(arrayBuffer, opts = {}) {
       const dv = new DataView(arrayBuffer);
       const bytes = new Uint8Array(arrayBuffer);
       const readStr = (pos, n) => String.fromCharCode(...bytes.slice(pos, pos + n));
-      if (bytes.length < 14 || readStr(0, 4) !== 'MThd') return { events: [], duration: 0 };
+      if (bytes.length < 14 || readStr(0, 4) !== 'MThd') {
+        return { events: [], duration: 0, loopStart: 0, loopEnd: 0, loopStartIdx: 0, loopEndIdx: 0 };
+      }
       const hdrLen = dv.getUint32(4, false);
       const numTracks = dv.getUint16(10, false);
       const division = dv.getUint16(12, false);
@@ -302,6 +309,13 @@
             if (metaType === 0x51 && len === 3 && p + 3 <= end) {
               const uspb = (bytes[p] << 16) | (bytes[p + 1] << 8) | bytes[p + 2];
               rawEvents.push({ tick, order: order++, kind: 'tempo', uspb });
+            } else if (metaType === 0x06 && len > 0 && p + len <= end) {
+              const marker = readStr(p, len).trim().toLowerCase();
+              if (marker === 'loopstart') {
+                rawEvents.push({ tick, order: order++, kind: 'loopStart' });
+              } else if (marker === 'loopend') {
+                rawEvents.push({ tick, order: order++, kind: 'loopEnd' });
+              }
             }
             p += len;
           } else if (status === 0xf0 || status === 0xf7) {
@@ -315,11 +329,21 @@
         pos = end;
       }
 
+      if (opts && typeof opts.loopStartTick === 'number') {
+        rawEvents.push({ tick: opts.loopStartTick, order: -2, kind: 'loopStartOverride' });
+      }
+      if (opts && typeof opts.loopEndTick === 'number') {
+        rawEvents.push({ tick: opts.loopEndTick, order: -1, kind: 'loopEndOverride' });
+      }
       rawEvents.sort((a, b) => a.tick - b.tick || a.order - b.order);
 
       let uspb = 500000;
       let lastTick = 0;
       let curTime = 0;
+      let loopStart = null;
+      let loopEnd = null;
+      let loopStartIdx = 0;
+      let loopEndIdx = null;
       const timed = [];
       for (const ev of rawEvents) {
         const dt = ev.tick - lastTick;
@@ -329,11 +353,35 @@
         }
         if (ev.kind === 'tempo') {
           uspb = ev.uspb || 500000;
+        } else if (ev.kind === 'loopStartOverride') {
+          loopStart = curTime;
+          loopStartIdx = timed.length;
+        } else if (ev.kind === 'loopEndOverride') {
+          loopEnd = curTime;
+          loopEndIdx = timed.length;
+        } else if (ev.kind === 'loopStart') {
+          if (loopStart === null) {
+            loopStart = curTime;
+            loopStartIdx = timed.length;
+          }
+        } else if (ev.kind === 'loopEnd') {
+          if (loopEnd === null) {
+            loopEnd = curTime;
+            loopEndIdx = timed.length;
+          }
         } else {
           timed.push({ ...ev, time: curTime });
         }
       }
-      return { events: timed, duration: curTime + 0.6 };
+      const hasLoop = loopStart !== null && loopEnd !== null && loopEnd > loopStart;
+      return {
+        events: timed,
+        duration: curTime + 0.6,
+        loopStart: hasLoop ? loopStart : 0,
+        loopEnd: hasLoop ? loopEnd : curTime,
+        loopStartIdx: hasLoop ? loopStartIdx : 0,
+        loopEndIdx: hasLoop && loopEndIdx !== null ? loopEndIdx : timed.length,
+      };
     }
 
     async play(id, loop = true) {
@@ -356,6 +404,10 @@
 
       this.events = parsed.events;
       this.duration = parsed.duration;
+      this.loopStart = parsed.loopStart || 0;
+      this.loopEnd = parsed.loopEnd > this.loopStart ? parsed.loopEnd : parsed.duration;
+      this.loopStartIdx = parsed.loopStartIdx || 0;
+      this.loopEndIdx = parsed.loopEndIdx != null ? parsed.loopEndIdx : parsed.events.length;
       this.eventIdx = 0;
       this.pausedAtOffset = 0;
       this.playing = true;
@@ -409,6 +461,15 @@
       }
     }
 
+    _releaseAllActiveVoices(when) {
+      for (const v of this.voices) {
+        if (!v.dead && !v.released) {
+          v.sustained = false;
+          if (this._releaseVoice) this._releaseVoice(v, when);
+        }
+      }
+    }
+
     _schedule() {
       if (!this.playing || !this.ctx) return;
       if (this.ctx.state !== 'running') {
@@ -418,47 +479,59 @@
       }
 
       const now = this.ctx.currentTime;
+      const limitIdx = this.looping ? this.loopEndIdx : this.events.length;
       if (!this.enabled) {
-        while (this.eventIdx < this.events.length && this.startTime + this.events[this.eventIdx].time <= now + 0.1) {
-          this.eventIdx++;
-        }
-        if (this.eventIdx >= this.events.length && now >= this.startTime + this.duration) {
-          if (this.looping) {
-            this.eventIdx = 0;
-            this._resetChannels(now);
-            this.startTime = now + 0.05;
-          } else {
-            this.stop();
+        let wraps = 0;
+        while (wraps < 4) {
+          while (this.eventIdx < limitIdx && this.startTime + this.events[this.eventIdx].time <= now + 0.1) {
+            this.eventIdx++;
           }
+          if (this.looping && this.loopEnd > this.loopStart && this.eventIdx >= limitIdx && this.startTime + this.loopEnd <= now + 0.1) {
+            const loopAt = this.startTime + this.loopEnd;
+            this.startTime = loopAt - this.loopStart;
+            this.eventIdx = this.loopStartIdx;
+            wraps++;
+            continue;
+          }
+          break;
+        }
+        if (!this.looping && this.eventIdx >= this.events.length && now >= this.startTime + this.duration) {
+          this.stop();
         }
         return;
       }
 
       const lookahead = 0.16;
-      while (this.eventIdx < this.events.length && this.startTime + this.events[this.eventIdx].time <= now + lookahead) {
-        const ev = this.events[this.eventIdx++];
-        const when = Math.max(now, this.startTime + ev.time);
-        if (ev.kind === 'prog') {
-          this.channels[ev.ch].program = ev.prog;
-        } else if (ev.kind === 'cc') {
-          this._handleCC(ev.ch, ev.cc, ev.val, when);
-        } else if (ev.kind === 'pb') {
-          this._handlePitchBend(ev.ch, ev.val, when);
-        } else if (ev.kind === 'on') {
-          this._noteOn(ev.ch, ev.note, ev.vel, when);
-        } else if (ev.kind === 'off') {
-          this._noteOff(ev.ch, ev.note, when);
+      let wraps = 0;
+      while (wraps < 4) {
+        while (this.eventIdx < limitIdx && this.startTime + this.events[this.eventIdx].time <= now + lookahead) {
+          const ev = this.events[this.eventIdx++];
+          const when = Math.max(now, this.startTime + ev.time);
+          if (ev.kind === 'prog') {
+            this.channels[ev.ch].program = ev.prog;
+          } else if (ev.kind === 'cc') {
+            this._handleCC(ev.ch, ev.cc, ev.val, when);
+          } else if (ev.kind === 'pb') {
+            this._handlePitchBend(ev.ch, ev.val, when);
+          } else if (ev.kind === 'on') {
+            this._noteOn(ev.ch, ev.note, ev.vel, when);
+          } else if (ev.kind === 'off') {
+            this._noteOff(ev.ch, ev.note, when);
+          }
         }
+        if (this.looping && this.loopEnd > this.loopStart && this.eventIdx >= limitIdx && this.startTime + this.loopEnd <= now + lookahead) {
+          const loopAt = Math.max(now, this.startTime + this.loopEnd);
+          this._releaseAllActiveVoices(loopAt);
+          this.startTime = loopAt - this.loopStart;
+          this.eventIdx = this.loopStartIdx;
+          wraps++;
+          continue;
+        }
+        break;
       }
 
-      if (this.eventIdx >= this.events.length && now >= this.startTime + this.duration) {
-        if (this.looping) {
-          this.eventIdx = 0;
-          this._resetChannels(now);
-          this.startTime = now + 0.05;
-        } else {
-          this.stop();
-        }
+      if (!this.looping && this.eventIdx >= this.events.length && now >= this.startTime + this.duration) {
+        this.stop();
       }
     }
 
