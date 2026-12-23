@@ -499,11 +499,35 @@
         return true;
       }
 
+      if (itemId !== 13) {
+        st.lampBackdoorCount = 0;
+      }
+
       // Key item: 家传古灯 (13)
       if (itemId === 13) {
         if (worldScene !== C.SCENE.TOWN || st.curMapId !== 3) {
+          st.lampBackdoorCount = 0;
           st.addToast('只能在村外使用家传古灯');
           return false;
+        }
+        const onSeal = st.player.tx === 10 && st.player.ty === 13;
+        if (onSeal) {
+          st.lampBackdoorCount = (st.lampBackdoorCount || 0) + 1;
+          if (st.lampBackdoorCount >= 10) {
+            st.lampBackdoorCount = 0;
+            st.debugShopActive = true;
+            const rows = (st.data && st.data.db && st.data.db.dbitem && st.data.db.dbitem.data) || [];
+            st.shopStock = rows.filter((r) => r && r[0] > 0).map((r) => ({ id: r[0], qty: 99 }));
+            st.prevScene = C.SCENE.TOWN;
+            st.scene = C.SCENE.SHOP_BUY;
+            st.menuCursor = 0;
+            st.menuScroll = 0;
+            st.menuSub = null;
+            if (this.game.audio && this.game.audio.playSfx) this.game.audio.playSfx('select');
+            return true;
+          }
+        } else {
+          st.lampBackdoorCount = 0;
         }
         if (st.scene === C.SCENE.BAG) st.scene = worldScene;
         this.game.vm.start(item.scriptId);

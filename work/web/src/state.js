@@ -62,6 +62,8 @@
       this.inventory = []; // [{ id, qty }]
       this.storage = [];   // [{ id, qty }]
       this.shopStock = []; // [{ id, qty }]
+      this.lampBackdoorCount = 0;
+      this.debugShopActive = false;
       this.skills = [];
       for (let i = 0; i < 6; i++) {
         this.skills.push({ xp: 0, level: 0 });

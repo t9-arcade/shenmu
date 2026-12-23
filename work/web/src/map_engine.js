@@ -43,6 +43,9 @@
     }
 
     moveEntity(ent, nx, ny, keepPixelOffset = false) {
+      if (ent === this.state.player && (ent.tx !== nx || ent.ty !== ny)) {
+        this.state.lampBackdoorCount = 0;
+      }
       const map = this.state.map;
       if (!keepPixelOffset) {
         ent.pixelOffX = 0;

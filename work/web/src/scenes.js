@@ -105,6 +105,7 @@
         st.menuSub = null;
         if (target === C.SCENE.SHOP_BUY) {
           st.shopStock = [];
+          st.debugShopActive = false;
         }
         return;
       }
@@ -363,6 +364,10 @@
         st.scene >= C.SCENE.SHOP_BUY &&
         st.scene <= C.SCENE.TAKE
       ) {
+        if (st.scene === C.SCENE.SHOP_BUY) {
+          st.debugShopActive = false;
+          st.lampBackdoorCount = 0;
+        }
         st.scene = st.prevScene || C.SCENE.TOWN;
         return;
       }
@@ -1559,14 +1564,15 @@
         st.removeItem(item.id, n);
         st.addToast(`丢弃了 ${item.name}${suffix}`);
       } else if (act === '购买') {
-        const total = item.buyPrice * n;
-        if (st.player.stats[C.STAT.GOLD] < total) {
+        const isFree = st.scene === C.SCENE.SHOP_BUY && st.debugShopActive;
+        const total = isFree ? 0 : item.buyPrice * n;
+        if (!isFree && st.player.stats[C.STAT.GOLD] < total) {
           st.addToast('好像钱不够……');
           return;
         }
-        st.player.stats[C.STAT.GOLD] -= total;
+        if (!isFree) st.player.stats[C.STAT.GOLD] -= total;
         st.addItem(item.id, n);
-        st.removeItemFromList(st.shopStock, item.id, n);
+        if (!isFree) st.removeItemFromList(st.shopStock, item.id, n);
         st.addToast(`购买了 ${item.name}${suffix}`);
       } else if (act === '卖出') {
         if ((item.flags & 2) === 0 || item.sellPrice <= 0) {
@@ -1651,7 +1657,8 @@
               st.menuSub = null;
               return;
             }
-            if (act === '购买' && st.player.stats[C.STAT.GOLD] < item.buyPrice) {
+            const isFree = st.scene === C.SCENE.SHOP_BUY && st.debugShopActive;
+            if (act === '购买' && !isFree && st.player.stats[C.STAT.GOLD] < item.buyPrice) {
               st.addToast('好像钱不够……');
               st.menuSub = null;
               return;
@@ -2050,7 +2057,7 @@
       const st = this.state;
       const titles = {
         [C.SCENE.BAG]: '背包物品',
-        [C.SCENE.SHOP_BUY]: `购买物品 (G:${st.player.stats[C.STAT.GOLD]})`,
+        [C.SCENE.SHOP_BUY]: st.debugShopActive ? '购买全部物品 (0G·不限购)' : `购买物品 (G:${st.player.stats[C.STAT.GOLD]})`,
         [C.SCENE.SHOP_SELL]: `售出物品 (G:${st.player.stats[C.STAT.GOLD]})`,
         [C.SCENE.STORE]: '存储物品',
         [C.SCENE.TAKE]: '取出物品',
@@ -2081,7 +2088,7 @@
           ctx.textAlign = 'right';
           const rightTxt =
             st.scene === C.SCENE.SHOP_BUY
-              ? `${item.buyPrice}G`
+              ? (st.debugShopActive ? '0G' : `${item.buyPrice}G`)
               : st.scene === C.SCENE.SHOP_SELL
               ? `${item.sellPrice}G x${entry.qty}`
               : `x${entry.qty}`;
