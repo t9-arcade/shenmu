@@ -19,6 +19,7 @@
       // Active UI overlays owned by VM
       this.dialog = null; // { speaker, pages: string[], pageIdx, style, scrollY, scrollMax }
       this.choice = null; // { options: string[], selected, dstReg }
+      this.pendingHaggleRand = null;
     }
 
     isBusy() {
@@ -39,6 +40,7 @@
       this.waitTimer = 0;
       this.dialog = null;
       this.choice = null;
+      this.pendingHaggleRand = null;
       this.onDone = onDone || null;
       this.step();
     }
@@ -48,6 +50,7 @@
       this.callStack = [];
       this.dialog = null;
       this.choice = null;
+      this.pendingHaggleRand = null;
       this.waitTimer = 0;
       if (this.state && this.state.entities) {
         for (const e of this.state.entities) {
@@ -471,11 +474,30 @@
               break;
             }
             const raw = this.interpolateText(args[0][1]);
-            const options = raw.split(/(?:%[fF]|\f)/).map((s) => s.trim()).filter((s) => s.length > 0);
+            let options = raw.split(/(?:%[fF]|\f)/).map((s) => s.trim()).filter((s) => s.length > 0);
             if (options.length === 0) {
               this.setReg(args[1], 0);
               this.pc++;
               break;
+            }
+            // Antique haggle Easter egg (script[126] pc=10/24/35):
+            // Full-width punctuation normally; half-width punctuation if next haggle will break down.
+            if (this.scriptId === 126 && (this.pc === 10 || this.pc === 24 || this.pc === 35)) {
+              const patienceOut = (this.pc === 24 || this.pc === 35) && (this.regs[5] + 1 === 10);
+              let willBreak = patienceOut;
+              if (!patienceOut) {
+                const nextRoll = Math.floor(Math.random() * 200);
+                this.pendingHaggleRand = nextRoll;
+                const nextPrice = this.regs[2] + (nextRoll - 100);
+                if (nextPrice <= 0) willBreak = true;
+              } else {
+                this.pendingHaggleRand = null;
+              }
+              options = options.map((s) =>
+                willBreak
+                  ? s.replace(/，/g, ',').replace(/！/g, '!').replace(/。/g, '.').replace(/？/g, '?')
+                  : s.replace(/,/g, '，').replace(/!/g, '！').replace(/\./g, '。').replace(/\?/g, '？')
+              );
             }
             this.choice = { options, selected: 0, dstArg: args[1], style: this.val(args[2]) };
             this.pc++;
@@ -502,7 +524,12 @@
           }
           case 0xdf: { // RAND max_val, dst_reg
             const m = Math.max(1, this.val(args[0]));
-            this.setReg(args[1], Math.floor(Math.random() * m));
+            if (this.scriptId === 126 && this.pc === 14 && this.pendingHaggleRand !== null) {
+              this.setReg(args[1], this.pendingHaggleRand);
+              this.pendingHaggleRand = null;
+            } else {
+              this.setReg(args[1], Math.floor(Math.random() * m));
+            }
             this.pc++;
             break;
           }
@@ -520,6 +547,7 @@
               this.scriptId = nextId;
               this.insts = sc.insts;
               this.pc = 0;
+              if (nextId === 126) this.pendingHaggleRand = null;
             } else {
               this.pc++;
             }
