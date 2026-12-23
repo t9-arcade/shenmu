@@ -41,6 +41,8 @@
   class GameState {
     constructor(data) {
       this.data = data; // { db, maps, sprs, scripts, images }
+      this.showVPad = false;
+      this.soundEnabled = true;
       this.resetAll();
     }
 
@@ -88,8 +90,6 @@
       this.minimapMode = 2;
       this.touchPadFlag = 0;
       this.extraSaveWord = 0;
-      this.showVPad = false;
-      this.soundEnabled = true;
 
       // Menu state
       this.menuStack = [];
