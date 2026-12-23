@@ -139,7 +139,6 @@
         st.player.stats[C.STAT.HP] = st.player.stats[C.STAT.MAX_HP];
         st.player.stats[C.STAT.HUNGER] = 100;
         st.saveToLocalStorage();
-        g.audio.play(2, true);
         if (!fromScript) {
           g.vm.start(67);
         }
@@ -324,7 +323,6 @@
       const savedHunger = st.player.stats[C.STAT.HUNGER];
       st.scene = C.SCENE.TOWN;
       st.curSceneState = C.SCENE.TOWN;
-      g.audio.play(2, true);
       const sid = targetMapId === 3 ? 63 : 67;
       g.vm.start(sid, () => {
         if (resume && resume.playerPos && st.scene === C.SCENE.TOWN && st.map && st.curMapId === targetMapId) {
