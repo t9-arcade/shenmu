@@ -49,6 +49,21 @@
       this.dialog = null;
       this.choice = null;
       this.waitTimer = 0;
+      if (this.state && this.state.entities) {
+        for (const e of this.state.entities) {
+          e.scriptWalking = false;
+          e.scriptPath = null;
+          e.scriptWalkWait = 0;
+        }
+      }
+    }
+
+    hasActiveScriptWalk() {
+      if (!this.state || !this.state.entities) return false;
+      for (const e of this.state.entities) {
+        if (e && e.alive && e.scriptWalking) return true;
+      }
+      return false;
     }
 
     val(arg) {
@@ -201,6 +216,15 @@
         const [op, args] = this.insts[this.pc];
         const st = this.state;
 
+        // Yield until concurrent 0xd2 cutscene walks finish before barrier opcodes
+        if (
+          this.hasActiveScriptWalk() &&
+          (op === 0x67 || op === 0x69 || op === 0xc8 || op === 0xd0 ||
+           op === 0xd9 || op === 0xdd || op === 0xde || op === 0xe6 || op === 0xe9)
+        ) {
+          return;
+        }
+
         switch (op) {
           case 0x00: // ADD a, b, dst
             this.setReg(args[2], this.val(args[0]) + this.val(args[1]));
@@ -238,8 +262,8 @@
             this.setReg(args[0], Date.now() & 0x7fffffff);
             this.pc++;
             break;
-          case 0x67: // WAIT ticks
-            this.waitTimer = Math.max(1, this.val(args[0]));
+          case 0x67: // WAIT ticks (eg.mod BREW ticks -> 60fps frames)
+            this.waitTimer = Math.max(1, this.val(args[0]) * 5);
             this.pc++;
             return;
           case 0x68: // JMP target
@@ -358,27 +382,34 @@
             this.pc++;
             break;
           }
-          case 0xd2: { // MOVE_NPC_TO npc_id, tx, ty
+          case 0xd2: { // MOVE_NPC_TO npc_id, tx, ty (A* step-by-step walk, eg.mod:0x1868c)
             const ent = st.findEntityByNpcId(this.val(args[0]));
             const tx = this.val(args[1]);
             const ty = this.val(args[2]);
             if (ent && st.map && tx >= 0 && ty >= 0 && tx < st.map.w && ty < st.map.h) {
-              const dx = tx - ent.tx;
-              const dy = ty - ent.ty;
-              if (dx !== 0 || dy !== 0) {
-                const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
-                const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
-                for (let d = 0; d < 8; d++) {
-                  if (C.DIR_DX[d] === sx && C.DIR_DY[d] === sy) {
-                    ent.dir = d;
-                    if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
-                      this.game.scenes.syncEntityDirAnim(ent, 0);
+              if (ent.tx !== tx || ent.ty !== ty) {
+                const path = this.game.mapEngine.findPath(ent.tx, ent.ty, tx, ty, true);
+                if (path && path.length > 0) {
+                  ent.scriptPath = path;
+                  ent.scriptWalking = true;
+                  ent.scriptWalkWait = 0;
+                } else {
+                  const dx = tx - ent.tx;
+                  const dy = ty - ent.ty;
+                  const sx = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
+                  const sy = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
+                  for (let d = 0; d < 8; d++) {
+                    if (C.DIR_DX[d] === sx && C.DIR_DY[d] === sy) {
+                      ent.dir = d;
+                      if (this.game.scenes && this.game.scenes.syncEntityDirAnim) {
+                        this.game.scenes.syncEntityDirAnim(ent, 0);
+                      }
+                      break;
                     }
-                    break;
                   }
+                  this.game.mapEngine.moveEntity(ent, tx, ty);
                 }
               }
-              this.game.mapEngine.moveEntity(ent, tx, ty);
             }
             this.pc++;
             break;

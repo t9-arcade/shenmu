@@ -32,6 +32,9 @@
       this.moveStartOffY = 0;
       this.walkAnimFrames = 0;
       this.moveQueue = null; // { dx, dy, remaining, total }
+      this.scriptPath = null;
+      this.scriptWalking = false;
+      this.scriptWalkWait = 0;
     }
   }
 

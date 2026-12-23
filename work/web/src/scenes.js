@@ -115,12 +115,18 @@
       st.showMinimap = false;
 
       if (target === C.SCENE.TITLE) {
-        st.curSceneState = C.SCENE.TITLE;
+        // Preserve script-assigned curSceneState (e.g. script[74] NG+ sets TOWN before 0xde(1))
+        if (!fromScript) {
+          st.curSceneState = C.SCENE.TITLE;
+        }
         this.splashTimer = 0;
         st.bgImageId = -1;
         g.audio.stop();
       } else if (target === C.SCENE.MAIN_MENU) {
-        st.curSceneState = C.SCENE.MAIN_MENU;
+        // Preserve script-assigned curSceneState (e.g. script[74] NG+ sets TOWN before 0xde(1))
+        if (!fromScript) {
+          st.curSceneState = C.SCENE.MAIN_MENU;
+        }
         this.mainMenuIdx = 0;
         this.confirmNewGame = false;
         st.bgImageId = -1;
@@ -128,15 +134,7 @@
       } else if (target === C.SCENE.TOWN) {
         st.curSceneState = C.SCENE.TOWN;
         st.bgImageId = -1;
-        // Clear temporary Maze buffs & pill trackers without subtracting stats (matches eg.mod Maze object teardown)
-        st.player.buffs.fill(0);
-        st.staPillBonus = 0;
-        st.strPillBonus = 0;
-        st.taijiHits = 0;
-        st.puppetHits = 0;
-        st.disguiseNpcId = -1;
-        st.disguiseDbsiId = -1;
-        st.recalcStats();
+        this.clearMazeBuffsAndPills();
         st.player.stats[C.STAT.HP] = st.player.stats[C.STAT.MAX_HP];
         st.player.stats[C.STAT.HUNGER] = 100;
         st.saveToLocalStorage();
@@ -153,15 +151,29 @@
       } else if (target === C.SCENE.TREASURE) {
         st.curSceneState = C.SCENE.TREASURE;
         st.bgImageId = -1;
-        st.player.buffs.fill(0);
-        st.staPillBonus = 0;
-        st.strPillBonus = 0;
-        st.taijiHits = 0;
-        st.puppetHits = 0;
-        st.disguiseNpcId = -1;
-        st.disguiseDbsiId = -1;
+        this.clearMazeBuffsAndPills();
         g.mapEngine.initTreasureRoom();
       }
+    }
+
+    // Matches eg.mod:0x131c0..0x13230 Maze destructor: subtract active pill bonuses before clearing buffs
+    clearMazeBuffsAndPills() {
+      const st = this.state;
+      const p = st.player;
+      if (p.buffs[C.BUFF.STA_UP] > 0 && st.staPillBonus > 0) {
+        p.stats[C.STAT.STAMINA] = Math.max(1, p.stats[C.STAT.STAMINA] - st.staPillBonus);
+      }
+      if (p.buffs[C.BUFF.STR_UP] > 0 && st.strPillBonus > 0) {
+        p.stats[C.STAT.STRENGTH] = Math.max(1, p.stats[C.STAT.STRENGTH] - st.strPillBonus);
+      }
+      p.buffs.fill(0);
+      st.staPillBonus = 0;
+      st.strPillBonus = 0;
+      st.taijiHits = 0;
+      st.puppetHits = 0;
+      st.disguiseNpcId = -1;
+      st.disguiseDbsiId = -1;
+      st.recalcStats();
     }
 
     resumeLoadedGame() {
@@ -397,7 +409,40 @@
         }
         if (e.walkAnimFrames > 0) {
           e.walkAnimFrames--;
-          if (e.walkAnimFrames <= 0 && e.moveStepFrames <= 0) {
+          if (e.walkAnimFrames <= 0 && e.moveStepFrames <= 0 && !e.scriptWalking) {
+            this.syncEntityDirAnim(e, 0);
+            e.animFrame = 0;
+            e.animTimerMs = 0;
+          }
+        }
+        if (e.scriptWalking && e.moveStepFrames <= 0) {
+          if (e.scriptPath && e.scriptPath.length > 0 && st.map) {
+            const next = e.scriptPath[0];
+            const cell = st.map.l2[next.y * st.map.w + next.x];
+            if (cell === 0 || (e.scriptWalkWait || 0) >= 12) {
+              e.scriptPath.shift();
+              e.scriptWalkWait = 0;
+              const d = this.dirBetween(e.tx, e.ty, next.x, next.y);
+              if (d >= 0) e.dir = d;
+              this.syncEntityDirAnim(e, 4);
+              const stepFrames = 10;
+              e.walkAnimFrames = stepFrames;
+              const oldX = e.tx;
+              const oldY = e.ty;
+              this.game.mapEngine.moveEntity(e, next.x, next.y, true);
+              e.moveStartOffX = (oldX - next.x) * C.TILE_SIZE;
+              e.moveStartOffY = (oldY - next.y) * C.TILE_SIZE;
+              e.pixelOffX = e.moveStartOffX;
+              e.pixelOffY = e.moveStartOffY;
+              e.moveStepTotal = stepFrames;
+              e.moveStepFrames = stepFrames;
+            } else {
+              e.scriptWalkWait = (e.scriptWalkWait || 0) + 1;
+            }
+          } else {
+            e.scriptWalking = false;
+            e.scriptPath = null;
+            e.scriptWalkWait = 0;
             this.syncEntityDirAnim(e, 0);
             e.animFrame = 0;
             e.animTimerMs = 0;
