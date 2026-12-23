@@ -175,7 +175,7 @@
             };
             img.src = `assets/images/${meta.id}.png`;
           });
-        const concurrency = 6;
+        const concurrency = 16;
         const workers = [];
         for (let w = 0; w < concurrency; w++) {
           workers.push((async () => {
@@ -1005,6 +1005,13 @@
       this.scenes.render(this.renderer);
       requestAnimationFrame(() => this.loop());
     }
+  }
+
+  if (
+    'serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+  ) {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 
   window.addEventListener('DOMContentLoaded', () => {
