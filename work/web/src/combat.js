@@ -694,27 +694,34 @@
         p.stats[C.STAT.HP] = Math.max(0, p.stats[C.STAT.HP] - hpCost);
       }
 
-      // Check dead enemies
-      this.checkDeadEnemies();
-      if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
+      // Matches eg.mod:0x108f0..0x10b6c maze turn state machine:
+      // pause while enemy drop/death scripts run, then resume remaining turn phases if still in MAZE.
+      const afterPostBuffDeaths = () => {
+        if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
+        // Hunger & Regen tick (eg.mod:0x0ffb4)
+        this.tickHungerAndTiles(isMoveTurn);
+      };
 
-      // Enemy AI turn
-      this.runEnemyTurns();
+      const afterReflectDeaths = () => {
+        if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
+        // Buffs & Burn tick
+        this.tickBuffs();
+        this.checkDeadEnemies(afterPostBuffDeaths);
+      };
 
-      // Check dead enemies again (from puppet reflect)
-      this.checkDeadEnemies();
-      if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
+      const afterPlayerAttackDeaths = () => {
+        if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
+        // Enemy AI turn
+        this.runEnemyTurns();
+        // Check dead enemies again (from puppet reflect)
+        this.checkDeadEnemies(afterReflectDeaths);
+      };
 
-      // Buffs & Burn tick
-      this.tickBuffs();
-      this.checkDeadEnemies();
-      if (this.game.vm.isBusy() || st.scene !== C.SCENE.MAZE) return;
-
-      // Hunger & Regen tick (eg.mod:0x0ffb4)
-      this.tickHungerAndTiles(isMoveTurn);
+      // Check dead enemies from player action
+      this.checkDeadEnemies(afterPlayerAttackDeaths);
     }
 
-    checkDeadEnemies() {
+    checkDeadEnemies(onAllDone) {
       const st = this.state;
       const normalScripts = [];
       const bossScripts = [];
@@ -740,8 +747,15 @@
         }
       }
       const queue = normalScripts.concat(bossScripts);
+      if (!queue.length) {
+        if (onAllDone) onAllDone();
+        return;
+      }
       const runNext = () => {
-        if (!queue.length) return;
+        if (!queue.length) {
+          if (onAllDone) onAllDone();
+          return;
+        }
         const sid = queue.shift();
         this.game.vm.start(sid, runNext);
       };
