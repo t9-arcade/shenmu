@@ -863,8 +863,8 @@
             }
           }
         } else {
-          // Random wander
-          const d = this.rand(8);
+          // Random orthogonal wander (eg.mod:0x00d94..0x00da4, AI_MODE == 1)
+          const d = this.rand(4) * 2;
           const nx = e.tx + C.DIR_DX[d];
           const ny = e.ty + C.DIR_DY[d];
           if (this.game.mapEngine.isWalkable(nx, ny) && this.canStepFromTo(e.tx, e.ty, nx, ny)) {

@@ -442,21 +442,22 @@
           const i = ty * map.w + tx;
           const t0 = map.l0[i];
           if (map.isMaze) {
-            if (map.explored && !map.explored[i]) continue;
             if (t0 === C.MTILE.EXIT) ctx.fillStyle = '#4adede';
             else if (t0 === C.MTILE.CHEST) ctx.fillStyle = '#f4c542';
-            else if (t0 === C.MTILE.FLOOR || t0 === C.MTILE.FLOOR_ALT) ctx.fillStyle = '#5a5068';
-            else continue;
+            else if (t0 === C.MTILE.FLOOR || t0 === C.MTILE.FLOOR_ALT) {
+              ctx.fillStyle = (map.explored && map.explored[i]) ? '#6b5f7d' : '#484056';
+            } else continue;
           } else {
             ctx.fillStyle = map.l2[i] === 0 ? '#5b6f5c' : '#2d302c';
           }
           ctx.fillRect(ox + tx * cell, oy + ty * cell, cell, cell);
         }
       }
+      // Matches eg.mod:0x15490..0x15694: full-floor entities visible & player marker blinks
+      const playerBlink = Math.floor(state.frameTick / 12) % 2 === 0 ? '#5ef27a' : '#ffffff';
       for (const e of state.entities) {
         if (!e.alive) continue;
-        if (map.isMaze && map.explored && e !== state.player && !map.explored[e.ty * map.w + e.tx]) continue;
-        ctx.fillStyle = e === state.player ? '#5ef27a' : '#ff5252';
+        ctx.fillStyle = e === state.player ? playerBlink : '#ff5252';
         ctx.fillRect(ox + e.tx * cell, oy + e.ty * cell, cell, cell);
       }
     }
