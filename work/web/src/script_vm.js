@@ -279,6 +279,11 @@
               this.insts = ret.insts;
               this.pc = ret.pc;
             } else {
+              // Start 10.mid only after script[20] runaway dialog closes
+              if (this.scriptId === 20 && this.pc === 9) {
+                st.bgmId = 10;
+                this.game.audio.play(10, true);
+              }
               this.running = false;
             }
             break;
@@ -525,10 +530,16 @@
             this.pc++;
             break;
           }
-          case 0xdd: // REMOVE_NPC npc_id
-            st.removeEntityByNpcId(this.val(args[0]));
+          case 0xdd: { // REMOVE_NPC npc_id
+            const nid = this.val(args[0]);
+            st.removeEntityByNpcId(nid);
+            if (this.scriptId === 20 && this.pc === 15 && nid === 20) {
+              st.bgmId = 0;
+              this.game.audio.play(0, true);
+            }
             this.pc++;
             break;
+          }
           case 0xde: { // CHANGE_SCENE state_id
             const target = this.val(args[0]);
             this.pc++;
