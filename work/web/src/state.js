@@ -383,6 +383,8 @@
           w: this.map.w,
           h: this.map.h,
           tilesetId: this.map.tilesetId,
+          maxFloors: this.maxFloors,
+          baseDiff: this.baseDiff,
           l0: Array.from(this.map.l0),
           l1: Array.from(this.map.l1),
           l2: Array.from(this.map.l2),

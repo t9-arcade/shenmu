@@ -217,6 +217,20 @@
           const snap = resume.mazeSnapshot;
           st.scene = C.SCENE.MAZE;
           st.curSceneState = C.SCENE.MAZE;
+          if (typeof snap.maxFloors === 'number' && snap.maxFloors >= 1) {
+            st.maxFloors = snap.maxFloors;
+          } else if (st.curDungeon === 6) {
+            st.maxFloors = Math.max(1, st.curFloor || 1);
+          } else {
+            let mf = C.DUNGEON_MAX_FLOORS[st.curDungeon] || 1;
+            if (st.flags[0] === 12 && st.curDungeon === 4) mf = Math.max(1, mf - 1);
+            st.maxFloors = mf;
+          }
+          if (typeof snap.baseDiff === 'number') {
+            st.baseDiff = snap.baseDiff;
+          } else {
+            st.baseDiff = st.curDungeon === 6 ? 10 : (C.DUNGEON_BASE_DIFF[st.curDungeon] || 10);
+          }
           st.map = {
             w: snap.w,
             h: snap.h,
