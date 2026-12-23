@@ -481,20 +481,21 @@
               break;
             }
             // Antique haggle Easter egg (script[126] pc=10/24/35):
-            // Full-width punctuation normally; half-width punctuation if next haggle will break down.
+            // Full-width punctuation normally; half-width punctuation if next haggle will drop price or break down.
             if (this.scriptId === 126 && (this.pc === 10 || this.pc === 24 || this.pc === 35)) {
               const patienceOut = (this.pc === 24 || this.pc === 35) && (this.regs[5] + 1 === 10);
-              let willBreak = patienceOut;
+              let useHalf = patienceOut;
               if (!patienceOut) {
                 const nextRoll = Math.floor(Math.random() * 200);
                 this.pendingHaggleRand = nextRoll;
-                const nextPrice = this.regs[2] + (nextRoll - 100);
-                if (nextPrice <= 0) willBreak = true;
+                const nextDelta = nextRoll - 100;
+                const nextPrice = this.regs[2] + nextDelta;
+                if (nextDelta < 0 || nextPrice <= 0) useHalf = true;
               } else {
                 this.pendingHaggleRand = null;
               }
               options = options.map((s) =>
-                willBreak
+                useHalf
                   ? s.replace(/，/g, ',').replace(/！/g, '!').replace(/。/g, '.').replace(/？/g, '?')
                   : s.replace(/,/g, '，').replace(/!/g, '！').replace(/\./g, '。').replace(/\?/g, '？')
               );
