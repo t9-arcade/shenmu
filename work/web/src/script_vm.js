@@ -525,7 +525,14 @@
           }
           case 0xdf: { // RAND max_val, dst_reg
             const m = Math.max(1, this.val(args[0]));
-            if (this.scriptId === 126 && this.pc === 14 && this.pendingHaggleRand !== null) {
+            const isShopRareRoll =
+              (this.scriptId === 122 && this.pc === 15) ||
+              (this.scriptId === 123 && this.pc === 17) ||
+              (this.scriptId === 125 && this.pc === 28);
+            const goldStr = String(Math.trunc(st.player.stats[C.STAT.GOLD] || 0));
+            if (isShopRareRoll && m === 100 && /^(6+|8+|23+)$/.test(goldStr)) {
+              this.setReg(args[1], 75 + Math.floor(Math.random() * 25));
+            } else if (this.scriptId === 126 && this.pc === 14 && this.pendingHaggleRand !== null) {
               this.setReg(args[1], this.pendingHaggleRand);
               this.pendingHaggleRand = null;
             } else {
